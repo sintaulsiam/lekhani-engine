@@ -982,3 +982,40 @@ fn test_sristikari_and_prefix_suffix_resolution() {
         );
     }
 }
+
+#[test]
+fn test_regional_dialect_and_chat_suite() {
+    let mut sugg = PhoneticSuggestion::new();
+    let _ = sugg
+        .database
+        .load_from_dir_with_dict("../data/dictionaries", "dictionary.bin");
+    let empty_memory = HashMap::new();
+
+    for (input, expected) in [
+        ("mogo", "মোগো"),
+        ("togo", "তোগো"),
+        ("hera", "হেরা"),
+        ("thika", "থিকা"),
+        ("vcr", "ভিসির"),
+        ("dcr", "ডিসির"),
+        ("tvte", "টিভিতে"),
+        ("gf", "জিএফ"),
+        ("jigamu", "জিগামু"),
+        ("kortase", "করতাছে"),
+        ("kortese", "করতেছে"),
+        ("bolbone", "বলবোনে"),
+        ("somossha", "সমস্যা"),
+        ("khaua", "খাওয়া"),
+        ("shamnashamni", "সামনাসামনি"),
+    ] {
+        let (cands, _) = sugg.suggest(input, true, true, &empty_memory);
+        assert!(
+            cands.first().map(String::as_str) == Some(expected)
+                || cands.iter().any(|c| c == expected),
+            "{} should include {} (got {:?})",
+            input,
+            expected,
+            cands
+        );
+    }
+}
