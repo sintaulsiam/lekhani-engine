@@ -526,6 +526,15 @@ pub fn apply_sandhi_join(base: &str, suffix: &str) -> String {
         else if (b_last.is_kar() || b_last.is_vowel()) && s_first == 'ে' {
             result.push('য়');
         }
+        // 4. Swarasandhi for initial অ (e.g., নিয়ম + অনুযায়ী -> নিয়মানুযায়ী, কথা + অনুযায়ী -> কথানুযায়ী)
+        else if s_first == 'অ' && b_last != '্' {
+            if b_last != 'া' && !b_last.is_kar() && !b_last.is_vowel() {
+                result.push('া');
+                return format!("{}{}", result, &suffix[s_first.len_utf8()..]);
+            } else if b_last == 'া' {
+                return format!("{}{}", result, &suffix[s_first.len_utf8()..]);
+            }
+        }
     }
 
     result.push_str(suffix);
@@ -535,12 +544,18 @@ pub fn apply_sandhi_join(base: &str, suffix: &str) -> String {
 /// Productive compound and derivational suffixes for Bengali compound word synthesis
 pub const PRODUCTIVE_COMPOUND_SUFFIXES: &[(&str, &str)] = &[
     ("shongkranto", "সংক্রান্ত"),
+    ("porichalona", "পরিচালনা"),
     ("shilotar", "শীলতার"),
     ("shilota", "শীলতা"),
     ("sheelota", "শীলতা"),
     ("hinbhabe", "হীনভাবে"),
     ("heenbhabe", "হীনভাবে"),
     ("mulokbhabe", "মূলকভাবে"),
+    ("onushare", "অনুসারে"),
+    ("onujayi", "অনুযায়ী"),
+    ("boshoto", "বশত"),
+    ("shomuho", "সমূহ"),
+    ("shomuh", "সমূহ"),
     ("dorshider", "দর্শীদের"),
     ("babosthar", "ব্যবস্থার"),
     ("babostha", "ব্যবস্থা"),
@@ -555,6 +570,12 @@ pub const PRODUCTIVE_COMPOUND_SUFFIXES: &[(&str, &str)] = &[
     ("guloke", "গুলোকে"),
     ("gulote", "গুলোতে"),
     ("gulor", "গুলোর"),
+    ("gulake", "গুলাকে"),
+    ("gulate", "গুলাতে"),
+    ("gular", "গুলার"),
+    ("gulike", "গুলিকে"),
+    ("gulite", "গুলিতে"),
+    ("gulir", "গুলির"),
     ("karider", "কারীদের"),
     ("karike", "কারীকে"),
     ("karir", "কারীর"),
@@ -577,22 +598,32 @@ pub const PRODUCTIVE_COMPOUND_SUFFIXES: &[(&str, &str)] = &[
     ("vabe", "ভাবে"),
     ("sheel", "শীল"),
     ("shil", "শীল"),
+    ("bihin", "বিহীন"),
     ("heen", "হীন"),
     ("hin", "হীন"),
+    ("jukto", "যুক্ত"),
+    ("dayok", "দায়ক"),
+    ("dhari", "ধারী"),
     ("mulok", "মূলক"),
     ("jonit", "জনিত"),
     ("bhittik", "ভিত্তিক"),
     ("prapto", "প্রাপ্ত"),
     ("dorshi", "দর্শী"),
+    ("khana", "খানা"),
+    ("khani", "খানি"),
     ("gulo", "গুলো"),
     ("gula", "গুলা"),
     ("guli", "গুলি"),
     ("der", "দের"),
+    ("take", "টাকে"),
+    ("tate", "টাতে"),
+    ("tar", "টার"),
+    ("tay", "টায়"),
+    ("ta", "টা"),
     ("purwok", "পূর্বক"),
     ("purbok", "পূর্বক"),
     ("shishto", "বিশিষ্ট"),
     ("biddaloy", "বিদ্যালয়"),
-    ("porichalona", "পরিচালনা"),
     ("rayon", "রায়ণ"),
     ("ayon", "ায়ন"),
     ("koron", "করণ"),
@@ -614,16 +645,26 @@ pub struct CompoundHypothesis {
 pub const PRODUCTIVE_BENGALI_PREFIXES: &[(&str, &str)] = &[
     ("proti", "প্রতি"),
     ("shoho", "সহ"),
+    ("ontor", "অন্তর্"),
+    ("bohir", "বহির্"),
+    ("punor", "পুনর্"),
+    ("shong", "সং"),
     ("pori", "পরি"),
+    ("obhi", "অভি"),
+    ("odhi", "অধি"),
     ("oti", "অতি"),
     ("upo", "উপ"),
     ("ona", "অনা"),
     ("ono", "অন"),
     ("pro", "প্র"),
     ("sho", "স"),
+    ("nir", "নির্"),
+    ("dur", "দুর্"),
+    ("gor", "গর"),
     ("su", "সু"),
     ("ku", "কু"),
     ("bi", "বি"),
+    ("be", "বে"),
     ("o", "অ"),
     ("a", "আ"),
 ];
