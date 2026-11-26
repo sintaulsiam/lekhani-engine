@@ -80,6 +80,9 @@ pub const COLLOQUIAL_VERBAL_PATTERNS: &[(&str, &[&str])] = &[
     ("chhilo", &["ছিল", "তেছিল"]),
     ("chhile", &["ছিলে", "তেছিলে"]),
     ("tesi", &["ছি", "তেছি"]),
+    ("tese", &["ছে", "তেছে"]),
+    ("teso", &["ছো", "তেছো"]),
+    ("tesen", &["ছেন", "তেছেন"]),
     ("tasi", &["ছি", "তেছি"]),
     ("taso", &["ছো", "তেছো"]),
     ("tasa", &["ছো", "তেছো"]),
@@ -109,7 +112,8 @@ pub const COLLOQUIAL_VERBAL_PATTERNS: &[(&str, &[&str])] = &[
     ("so", &["ছো", "েছো"]),
     ("se", &["ছে", "েছে"]),
     ("si", &["ছি", "েছি"]),
-    // Spoken Future & Dialectal (-mu, -ba)
+    // Spoken Future & Dialectal (-mu, -ba, -bone)
+    ("bone", &["বোনে", "ব"]),
     ("mu", &["ব"]),
     ("ba", &["বা"]),
 ];
@@ -743,10 +747,19 @@ where
 
 /// Regional dialect verbal inflections (suffix, dialect_form, standard_form)
 pub const BENGALI_DIALECT_CONJUGATIONS: &[(&str, &str, &str)] = &[
+    ("tasilam", "তাছিলাম", "ছিলাম"),
+    ("tasilo", "তাছিল", "ছিল"),
+    ("tasila", "তাছিলা", "ছিলা"),
     ("tachi", "তাছি", "ছি"),
+    ("tasen", "তাছেন", "ছেন"),
     ("tasi", "তাসি", "ছি"),
+    ("taso", "তাছো", "ছো"),
+    ("tase", "তাছে", "ছে"),
+    ("bone", "বোনে", "বো"),
     ("eika", "েইকা", "ে"),
     ("oiya", "ইয়া", "ে"),
+    ("iyum", "ইয়ুম", "ব"),
+    ("ram", "রাম", "ছি"),
     ("jka", "জকা", "কা"),
     ("ibo", "ইব", "ব"),
     ("um", "ুম", "ব"),
@@ -783,7 +796,7 @@ where
                     const VALID_MU_VERB_STEMS: &[&str] = &[
                         "kor", "za", "ja", "kha", "dekh", "dhor", "bol", "shun", "likh", "por",
                         "chol", "ho", "pa", "de", "ne", "uth", "thak", "as", "ash", "jan", "bujh",
-                        "an", "mar", "par", "bos",
+                        "an", "mar", "par", "bos", "jiga",
                     ];
                     if !VALID_MU_VERB_STEMS.contains(&stem) {
                         continue;

@@ -121,6 +121,11 @@ pub fn apply_contextual_homophone_rules(
         "bepar" => Some("ব্যাপার"),
         "je" => Some("যে"),
         "tore" => Some("তোরে"),
+        "mogo" => Some("মোগো"),
+        "togo" => Some("তোগো"),
+        "hera" => Some("হেরা"),
+        "ogo" => Some("অগো"),
+        "thika" => Some("থিকা"),
         _ => None,
     };
     if let Some(target) = banglish_match {
