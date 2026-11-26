@@ -1498,23 +1498,43 @@ impl PhoneticSuggestion {
             );
             Some(verbal_word)
         } else if let Some((dialect_hyp, compound_hyp)) = if self.config.enable_colloquial_dialects
+            && !self
+                .database
+                .is_exact_dictionary_word(&self.convert_phonetic(middle))
         {
             let resolve_stem = |stem: &str| -> Option<String> {
-                let conv = if let Some(ref p) = self.phonetic_parser {
-                    p.convert(stem)
-                } else {
-                    stem.to_string()
-                };
+                if let Some(ov) = self.database.lookup_override(stem) {
+                    if let Some((w, _)) = ov.first() {
+                        return Some(w.to_string());
+                    }
+                }
+                let conv = self.convert_phonetic(stem);
                 if !conv.is_empty()
                     && (self.database.is_exact_dictionary_word(&conv)
                         || self.database.trie.contains_exact(&conv)
-                        || self.database.lookup_override(stem).is_some()
                         || self.database.get_frequency(&conv) > 0)
                 {
-                    Some(conv)
-                } else {
-                    None
+                    return Some(conv);
                 }
+                if let Some(eq) = self
+                    .database
+                    .suggest_phonetic_equivalences(stem, |k| self.convert_phonetic(k), 1)
+                    .into_iter()
+                    .next()
+                {
+                    return Some(eq);
+                }
+                let mut ctx_probe = Vec::with_capacity(1);
+                super::contextual_rules::apply_contextual_homophone_rules(
+                    stem,
+                    &[],
+                    "",
+                    "",
+                    false,
+                    false,
+                    &mut ctx_probe,
+                );
+                ctx_probe.into_iter().next()
             };
             let d = super::morphology::decompose_dialect_verbal_token(middle, resolve_stem);
             let c = super::morphology::decompose_compound_token(middle, resolve_stem);

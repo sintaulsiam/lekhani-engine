@@ -595,6 +595,56 @@ pub struct CompoundHypothesis {
 /// Decompose a compound token (either hyphenated like "bishwobiddaloy-gulote" or
 /// unhyphenated agglutinative compounds like "antorjatikbhabe") using the morphological
 /// compound lattice and a stem resolution function.
+/// Productive Bengali prefixes (উপসর্গ) ordered longest-first for prefix + root(+suffix) decomposition.
+pub const PRODUCTIVE_BENGALI_PREFIXES: &[(&str, &str)] = &[
+    ("proti", "প্রতি"),
+    ("shoho", "সহ"),
+    ("pori", "পরি"),
+    ("oti", "অতি"),
+    ("upo", "উপ"),
+    ("ona", "অনা"),
+    ("ono", "অন"),
+    ("pro", "প্র"),
+    ("sho", "স"),
+    ("su", "সু"),
+    ("ku", "কু"),
+    ("bi", "বি"),
+    ("o", "অ"),
+    ("a", "আ"),
+];
+
+fn strip_productive_suffix<F>(lower: &str, resolve_stem: &mut F) -> Option<CompoundHypothesis>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    if lower.len() < 5 {
+        return None;
+    }
+    for &(suf, b_suf) in PRODUCTIVE_COMPOUND_SUFFIXES {
+        if lower.ends_with(suf) && lower.len() >= suf.len() + 3 {
+            let stem = &lower[..lower.len() - suf.len()];
+            if let Some(stem_bn) = resolve_stem(stem) {
+                if !stem_bn.is_empty() && stem_bn.chars().count() >= 2 {
+                    let unified = apply_sandhi_join(&stem_bn, b_suf);
+                    let hyphenated = format!("{}-{}", stem_bn, b_suf);
+                    return Some(CompoundHypothesis {
+                        unified: unified.clone(),
+                        hyphenated: if hyphenated != unified {
+                            Some(hyphenated)
+                        } else {
+                            None
+                        },
+                        stem: stem_bn,
+                        suffix: b_suf.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Decompose unhyphenated or soft-hyphenated compound tokens into root + suffix and/or prefix + root(+suffix).
 pub fn decompose_compound_token<F>(input: &str, mut resolve_stem: F) -> Option<CompoundHypothesis>
 where
     F: FnMut(&str) -> Option<String>,
@@ -639,26 +689,39 @@ where
         }
     }
 
-    // 2. Unhyphenated morpheme snapping for long compound words (len >= 6)
+    // 2. Unhyphenated suffix snapping (root + suffix)
+    if let Some(hyp) = strip_productive_suffix(&lower, &mut resolve_stem) {
+        return Some(hyp);
+    }
+
+    // 3. Productive prefix snapping: prefix + root or prefix + root + suffix (len >= 6)
     if lower.len() >= 6 {
-        for &(suf, b_suf) in PRODUCTIVE_COMPOUND_SUFFIXES {
-            if lower.ends_with(suf) && lower.len() > suf.len() + 1 {
-                let stem = &lower[..lower.len() - suf.len()];
-                if let Some(stem_bn) = resolve_stem(stem) {
-                    if !stem_bn.is_empty() && stem_bn.chars().count() >= 2 {
-                        let unified = apply_sandhi_join(&stem_bn, b_suf);
-                        let hyphenated = format!("{}-{}", stem_bn, b_suf);
+        for &(pref, b_pref) in PRODUCTIVE_BENGALI_PREFIXES {
+            if let Some(rest) = lower.strip_prefix(pref) {
+                if rest.len() < 3 {
+                    continue;
+                }
+                if let Some(root_bn) = resolve_stem(rest) {
+                    if !root_bn.is_empty() && root_bn.chars().count() >= 2 {
+                        let unified = format!("{}{}", b_pref, root_bn);
+                        let hyphenated = format!("{}-{}", b_pref, root_bn);
                         return Some(CompoundHypothesis {
-                            unified: unified.clone(),
-                            hyphenated: if hyphenated != unified {
-                                Some(hyphenated)
-                            } else {
-                                None
-                            },
-                            stem: stem_bn,
-                            suffix: b_suf.to_string(),
+                            unified,
+                            hyphenated: Some(hyphenated),
+                            stem: root_bn,
+                            suffix: String::new(),
                         });
                     }
+                }
+                if let Some(rest_hyp) = strip_productive_suffix(rest, &mut resolve_stem) {
+                    let unified = format!("{}{}", b_pref, rest_hyp.unified);
+                    let hyphenated = format!("{}-{}", b_pref, rest_hyp.unified);
+                    return Some(CompoundHypothesis {
+                        unified,
+                        hyphenated: Some(hyphenated),
+                        stem: rest_hyp.stem,
+                        suffix: rest_hyp.suffix,
+                    });
                 }
             }
         }
