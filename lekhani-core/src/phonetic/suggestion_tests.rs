@@ -955,3 +955,30 @@ fn test_inherent_vowel_sound_law() {
         cands4
     );
 }
+
+#[test]
+fn test_sristikari_and_prefix_suffix_resolution() {
+    let mut sugg = PhoneticSuggestion::new();
+    let _ = sugg
+        .database
+        .load_from_dir_with_dict("../data/dictionaries", "dictionary.bin");
+    let empty_memory = HashMap::new();
+
+    for (input, expected) in [
+        ("sristi", "সৃষ্টি"),
+        ("srishti", "সৃষ্টি"),
+        ("sristikari", "সৃষ্টিকারী"),
+        ("srishtikari", "সৃষ্টিকারী"),
+    ] {
+        let (cands, _) = sugg.suggest(input, true, true, &empty_memory);
+        println!("{} -> {:?}", input, &cands[..cands.len().min(4)]);
+        assert_eq!(
+            cands.first().map(String::as_str),
+            Some(expected),
+            "{} should resolve to {} (got {:?})",
+            input,
+            expected,
+            cands
+        );
+    }
+}
