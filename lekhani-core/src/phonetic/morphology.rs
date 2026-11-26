@@ -710,8 +710,15 @@ where
     }
 
     // 3. Productive prefix snapping: prefix + root or prefix + root + suffix (len >= 6)
+    let has_chat_elongation = lower
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_alphabetic() && w[0] == w[1] && w[1] == w[2]);
     if lower.len() >= 6 {
         for &(pref, b_pref) in PRODUCTIVE_BENGALI_PREFIXES {
+            if pref.len() == 1 && has_chat_elongation {
+                continue;
+            }
             if let Some(rest) = lower.strip_prefix(pref) {
                 if rest.len() < 3 {
                     continue;
