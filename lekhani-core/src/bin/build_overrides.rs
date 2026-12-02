@@ -423,6 +423,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
 
+        if matches!(
+            latin.as_str(),
+            "judge" | "friendly" | "fact" | "invoice"
+        ) {
+            continue;
+        }
         // Build candidate list (up to 2 candidates with sufficient agreement)
         let mut cands = Vec::new();
         for (cand_bn, cnt) in sorted_cands.iter().take(2) {
@@ -433,10 +439,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
+        // Preserve explicit trailing-'o' (-ো) forms over bare stems when Dakshina includes both
+        if latin.len() >= 3
+            && latin.ends_with('o')
+            && !latin.ends_with("bo")
+            && !latin.ends_with("lo")
+            && !latin.ends_with("to")
+            && !latin.ends_with("eo")
+            && !latin.ends_with("io")
+            && !latin.ends_with("ao")
+            && !latin.ends_with("uo")
+        {
+            if let Some(o_pos) = cands.iter().position(|(w, _)| w.ends_with('ো')) {
+                if o_pos > 0 {
+                    let top_score = cands[0].1;
+                    let mut o_cand = cands.remove(o_pos);
+                    o_cand.1 = top_score.max(0.95);
+                    cands[0].1 = (cands[0].1 * 0.85).min(0.85);
+                    cands.insert(0, o_cand);
+                }
+            }
+        }
+
         if !cands.is_empty() {
             merged_overrides.insert(latin, cands);
             added_from_dakshina += 1;
         }
+    }
+
+    // Apply curated CORE_AUTOCORRECT entries as authoritative Slot-0 entries while retaining
+    // any Dakshina homophones behind them.
+    for &(k, v) in lekhani_core::phonetic::database::CORE_AUTOCORRECT {
+        let canon_v = lekhani_core::chars::canonicalize(v);
+        let entry = merged_overrides.entry(k.to_string()).or_default();
+        entry.retain(|(w, _)| w != &canon_v);
+        for (_, score) in entry.iter_mut() {
+            *score = (*score * 0.85).min(0.85);
+        }
+        entry.insert(0, (canon_v, 1.0));
     }
 
     println!(
@@ -448,45 +488,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         collision_guarded
     );
     println!("📦 Total compiled overrides: {}", merged_overrides.len());
-
-    // 5. Reverse-index score normalization
-    //    The same Bengali word can be reached via multiple English spellings
-    //    (e.g. "তুফানের" from "tufaner", "toofaner", "tuphaner"). Each key is
-    //    built independently, so their confidence scores may differ. Here we
-    //    collect the *maximum* score seen for each Bengali candidate across ALL
-    //    keys, then propagate that max back so every spelling gets equal weight.
-    {
-        // Build reverse index: bengali_word -> max_score seen across all keys
-        let mut bn_max_score: HashMap<String, f32> = HashMap::new();
-        for cands in merged_overrides.values() {
-            for (bn, score) in cands {
-                let entry = bn_max_score.entry(bn.clone()).or_insert(0.0_f32);
-                if *score > *entry {
-                    *entry = *score;
-                }
-            }
-        }
-
-        // Propagate max score back to every key that contains this Bengali word
-        let mut normalized_count = 0usize;
-        for cands in merged_overrides.values_mut() {
-            for (bn, score) in cands.iter_mut() {
-                if let Some(&max_s) = bn_max_score.get(bn.as_str()) {
-                    if max_s > *score + 1e-4 {
-                        *score = (max_s * 1000.0).round() / 1000.0;
-                        normalized_count += 1;
-                    }
-                }
-            }
-            // Re-sort by descending score after normalization so slot-0 is still the best
-            cands.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        }
-        println!(
-            "🔄 Normalized {} candidate scores via reverse Bengali index ({} unique Bengali targets).",
-            normalized_count,
-            bn_max_score.len()
-        );
-    }
 
     // 6. Output JSON
     let json_path = Path::new("data/dictionaries/phonetic_overrides.json");
