@@ -396,7 +396,7 @@ pub fn cuts_layout_digraph(src: &str, split_idx: usize) -> bool {
 
 /// Generate plausible phonetic spelling variants of a Latin word using generic sound laws
 pub fn generate_phonetic_variants(input: &str) -> Vec<String> {
-    if input.is_empty() || input.chars().count() > 30 {
+    if input.is_empty() || !input.is_ascii() || input.len() > 30 {
         return Vec::new();
     }
 
@@ -771,6 +771,9 @@ impl DhvaniSetuEngine {
     /// - Vowel normalization: "oo", "uu", "u", "w" -> 'U'; "ee", "ii", "i" -> 'I'; "aa", "a", "o" -> 'A'
     /// - Schwa syncope: collapses weak vowels between consonants (e.g. "shundor" <-> "sundor" <-> "shndr")
     pub fn acoustic_fingerprint(latin: &str) -> String {
+        if !latin.is_ascii() {
+            return String::new();
+        }
         let lower = latin.to_lowercase();
         let bytes = lower.as_bytes();
         let len = bytes.len();
@@ -1114,5 +1117,13 @@ mod tests {
             fota_variants.contains(&"f^ota".to_string())
                 || fota_variants.contains(&"f^oTa".to_string())
         );
+    }
+
+    #[test]
+    fn test_non_ascii_safety() {
+        assert!(generate_phonetic_variants("বাংলা").is_empty());
+        assert!(generate_phonetic_variants("ami’").is_empty());
+        assert_eq!(DhvaniSetuEngine::acoustic_fingerprint("বাংলা"), "");
+        assert_eq!(DhvaniSetuEngine::acoustic_fingerprint("ami৳"), "");
     }
 }
