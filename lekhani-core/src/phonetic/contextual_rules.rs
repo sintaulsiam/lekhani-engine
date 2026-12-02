@@ -168,6 +168,26 @@ pub fn apply_contextual_homophone_rules(
         Some("তিনি")
     } else if middle.eq_ignore_ascii_case("shona") && has_ctx(&["খাঁটি"]) {
         Some("সোনা")
+    } else if has_ctx(&[
+        "জামা",
+        "শার্ট",
+        "প্যান্ট",
+        "কাপড়",
+        "শাড়ি",
+        "জুতো",
+        "জুতা",
+        "পাঞ্জাবি",
+        "পোশাক",
+        "স্যান্ডেল",
+    ]) {
+        match middle.to_ascii_lowercase().as_str() {
+            "pori" => Some("পরি"),
+            "pore" => Some("পরে"),
+            "poro" => Some("পরো"),
+            "pora" => Some("পরা"),
+            "porbo" => Some("পরব"),
+            _ => None,
+        }
     } else if middle.eq_ignore_ascii_case("aka") && has_ctx(&["ছবি"]) {
         Some("আঁকা")
     } else if middle.eq_ignore_ascii_case("alo") && has_ctx(&["চাঁদের"]) {

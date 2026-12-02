@@ -1056,6 +1056,13 @@ impl PhoneticSuggestion {
                 .is_exact_dictionary_word(&self.convert_phonetic(middle))
         {
             let resolve_stem = |stem: &str| -> Option<String> {
+                if stem.len() >= 3 {
+                    if let Some((bn_loan, _)) =
+                        super::database::PhoneticDatabase::get_bilingual_loanword(stem)
+                    {
+                        return Some(bn_loan.to_string());
+                    }
+                }
                 if let Some(ov) = self.database.lookup_override(stem) {
                     if let Some((w, _)) = ov.first() {
                         return Some(w.to_string());
