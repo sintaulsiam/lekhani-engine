@@ -251,6 +251,9 @@ impl PhoneticSuggestion {
                     continue;
                 }
                 let suffix_key = &middle[i..];
+                if suffix_key == "tar" && middle.to_ascii_lowercase().ends_with("antar") {
+                    continue;
+                }
                 if let Some(suffix) = self.database.find_suffix(suffix_key) {
                     let base_key = &middle[..i];
                     let mut base_candidates = Vec::new();

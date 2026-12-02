@@ -1918,6 +1918,11 @@ impl PhoneticSuggestion {
         let has_clitic_o_candidate = middle.ends_with('o')
             && !(middle.ends_with("yo") && raw_candidates.iter().any(|c| c.text.ends_with("্য")))
             && !(middle.ends_with("rjo") || middle.ends_with("rzo") || middle.ends_with("jo"))
+            && !raw_candidates.iter().any(|c| {
+                c.text.ends_with('ো')
+                    && (self.database.is_exact_dictionary_word(&c.text)
+                        || self.database.trie.contains_exact(&c.text))
+            })
             && !(ends_in_geminate_o
                 && raw_candidates.iter().any(|c| {
                     !is_clitic_o_word(&c.text) && self.database.is_exact_dictionary_word(&c.text)
@@ -1931,9 +1936,11 @@ impl PhoneticSuggestion {
 
         let has_clitic_i_candidate = !has_explicit_rri_digraph
             && middle.ends_with('i')
-            && !raw_candidates
-                .iter()
-                .any(|c| c.text.ends_with('ি') && self.database.is_exact_dictionary_word(&c.text))
+            && !raw_candidates.iter().any(|c| {
+                c.text.ends_with('ি')
+                    && (self.database.is_exact_dictionary_word(&c.text)
+                        || self.database.trie.contains_exact(&c.text))
+            })
             && raw_candidates.iter().any(|c| {
                 c.text.ends_with('ই')
                     && self.database.is_exact_dictionary_word(&c.text)

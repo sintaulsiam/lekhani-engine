@@ -677,6 +677,9 @@ where
         return None;
     }
     for &(suf, b_suf) in PRODUCTIVE_COMPOUND_SUFFIXES {
+        if suf == "tar" && lower.ends_with("antar") {
+            continue;
+        }
         if lower.ends_with(suf) && lower.len() >= suf.len() + 3 {
             let stem = &lower[..lower.len() - suf.len()];
             if let Some(stem_bn) = resolve_stem(stem) {

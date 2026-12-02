@@ -283,6 +283,18 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("cholo", "চলো"),
     ("paro", "পারো"),
     ("asho", "আসো"),
+    ("tomay", "তোমায়"),
+    ("tor", "তোর"),
+    ("mor", "মোর"),
+    ("jai", "যাই"),
+    ("hya", "হ্যাঁ"),
+    ("mori", "মরি"),
+    ("boli", "বলি"),
+    ("pari", "পারি"),
+    ("hashi", "হাসি"),
+    ("bolo", "বলো"),
+    ("jano", "জানো"),
+    ("abasthantar", "অবস্থান্তর"),
     ("bhalo", "ভালো"),
     ("valo", "ভালো"),
     ("bhebe", "ভেবে"),
@@ -762,12 +774,32 @@ impl PhoneticDatabase {
     /// Look up supervised overrides, falling back to agglutinative suffix peeling with Sandhi joining
     /// if uninflected match fails. Bounded pre-allocated Vec (Tier 2 memory policy).
     pub fn lookup_override_inflected(&self, input: &str) -> Option<Vec<(String, f32)>> {
+        let curated = CORE_AUTOCORRECT
+            .iter()
+            .find(|&&(k, _)| k == input)
+            .map(|&(_, v)| v);
+
         if let Some(entry) = self.lookup_override(input) {
-            let mut list = Vec::with_capacity(entry.len());
-            for (word, conf) in entry {
-                list.push((word.to_string(), conf));
+            let mut list = Vec::with_capacity(entry.len() + usize::from(curated.is_some()));
+            if let Some(v) = curated {
+                list.push((v.to_string(), 1.0));
+                for (word, conf) in entry {
+                    if word != v {
+                        list.push((word.to_string(), conf * 0.95));
+                    }
+                }
+            } else {
+                for (word, conf) in entry {
+                    list.push((word.to_string(), conf));
+                }
             }
             return Some(list);
+        }
+
+        // Exact curated override in CORE_AUTOCORRECT takes precedence over suffix peeling
+        // (e.g. "mori" -> "মরি" must not be hijacked by "mor" + "i" -> "মরই").
+        if let Some(v) = curated {
+            return Some(vec![(v.to_string(), 0.99)]);
         }
 
         // Suffix peeling on input (minimum stem length: 3 characters)
