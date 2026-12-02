@@ -1002,6 +1002,23 @@ impl PhoneticDatabase {
             return Some(vec![(v.to_string(), 0.99)]);
         }
 
+        // Systemic "chh" -> "ch" fallback: users typing standard Avro "chh" for ছ
+        // (e.g. korchho, jacchhi, chhoto, chhara) should inherit curated/override ছ words
+        // instead of producing trailing-হ ("করছহ", "জাচ্ছহি").
+        if input.contains("chh") {
+            let single_ch = input.replace("chh", "ch");
+            if let Some(&v) = get_curated_autocorrect_map().get(single_ch.as_str()) {
+                if v.contains('ছ') {
+                    return Some(vec![(v.to_string(), 0.99)]);
+                }
+            }
+            if let Some(entry) = self.lookup_override(&single_ch) {
+                if let Some((w, conf)) = entry.iter().find(|(w, _)| w.contains('ছ')) {
+                    return Some(vec![(w.to_string(), *conf * 0.98)]);
+                }
+            }
+        }
+
         // Systemic trailing-'o' (-ো) preservation when no phonetic_overrides.bin entry exists:
         // prevents suffix peeling ("man" + "o" -> "মানও") or bare-stem demotion ("মান")
         // when the direct Avro output ending in 'ো' is already an exact dictionary word.
