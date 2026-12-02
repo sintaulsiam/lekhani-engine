@@ -231,7 +231,6 @@ impl Default for PhoneticSuggestion {
 }
 
 impl PhoneticSuggestion {
-
     /// Generate ranked candidates for typed term with multi-token preceding context
     pub fn suggest_with_multi_context(
         &mut self,
@@ -305,7 +304,6 @@ impl PhoneticSuggestion {
         if let Some(hit) = self.try_fast_path(term, &cache_key, include_english, candidate_memory) {
             return hit;
         }
-
 
         let (pre, middle_raw, post) = split_word_punct(term);
         let middle_norm = if middle_raw.contains('^') {
@@ -2209,9 +2207,9 @@ impl PhoneticSuggestion {
                         }
                     }
                     if batch_targets.len() >= 2
-                        || batch_indices.iter().any(|&i| {
-                            raw_candidates[i].source == CandidateSource::NeuralTransducer
-                        })
+                        || batch_indices
+                            .iter()
+                            .any(|&i| raw_candidates[i].source == CandidateSource::NeuralTransducer)
                     {
                         let scores = s2s.score_sequences_batch(term, &batch_targets, scratch);
                         batch_indices.into_iter().zip(scores).collect()
@@ -2289,17 +2287,17 @@ impl PhoneticSuggestion {
             // - Unattested low-band entries (freq <= 150, lm <= -5.9) are demoted to 1.
             // - Attested corpus words use corpus unigram log-prob to derive clean frequency,
             //   preventing stale dictionary.json counts (e.g. আসব: 9500) from overriding context/phonetics.
-            let corpus_uni = if cand.source != CandidateSource::EmojiKeyword && !cand.text.is_ascii()
-            {
-                let u = if prev.is_none() && prev_prev.is_none() {
-                    lm_score.unwrap_or(-6.0)
+            let corpus_uni =
+                if cand.source != CandidateSource::EmojiKeyword && !cand.text.is_ascii() {
+                    let u = if prev.is_none() && prev_prev.is_none() {
+                        lm_score.unwrap_or(-6.0)
+                    } else {
+                        self.ai_context.lm().score_candidate(None, None, &cand.text)
+                    };
+                    Some(u)
                 } else {
-                    self.ai_context.lm().score_candidate(None, None, &cand.text)
+                    None
                 };
-                Some(u)
-            } else {
-                None
-            };
             if let Some(u) = corpus_uni {
                 if u <= -5.9 {
                     if freq > 0 && freq <= 150 {
@@ -2519,11 +2517,18 @@ impl PhoneticSuggestion {
                 // If concordant verb is in dictionary and typed_verb is not, promote concordant verb to Slot 0.
                 let typed_in_dict = self.database.is_exact_dictionary_word(typed_verb);
                 let conc_in_dict = self.database.is_exact_dictionary_word(conc);
-                let typed_is_verb = lekhani_ai::AnvayaAgreementEngine::classify_verb_tier(typed_verb)
-                    != lekhani_ai::VerbConjugationTier::Neutral;
+                let typed_is_verb =
+                    lekhani_ai::AnvayaAgreementEngine::classify_verb_tier(typed_verb)
+                        != lekhani_ai::VerbConjugationTier::Neutral;
                 let conc_better_lm = if let Some(last_tok) = context.last() {
-                    let score_conc = self.ai_context.lm().score_candidate(None, Some(last_tok), conc);
-                    let score_typed = self.ai_context.lm().score_candidate(None, Some(last_tok), typed_verb);
+                    let score_conc =
+                        self.ai_context
+                            .lm()
+                            .score_candidate(None, Some(last_tok), conc);
+                    let score_typed =
+                        self.ai_context
+                            .lm()
+                            .score_candidate(None, Some(last_tok), typed_verb);
                     score_conc > score_typed + 0.3
                 } else {
                     false
@@ -2546,7 +2551,14 @@ impl PhoneticSuggestion {
             && context.iter().any(|c| {
                 matches!(
                     *c,
-                    "বই" | "পত্রিকা" | "খবর" | "গল্প" | "কবিতা" | "উপন্যাস" | "পড়া" | "ক্লাস" | "পাঠ"
+                    "বই" | "পত্রিকা"
+                        | "খবর"
+                        | "গল্প"
+                        | "কবিতা"
+                        | "উপন্যাস"
+                        | "পড়া"
+                        | "ক্লাস"
+                        | "পাঠ"
                 )
             })
         {
@@ -2555,7 +2567,11 @@ impl PhoneticSuggestion {
                 scored_candidates
                     .iter()
                     .position(|(t, _, _)| t.starts_with("পড়") && t.ends_with('ো'))
-                    .or_else(|| scored_candidates.iter().position(|(t, _, _)| t.starts_with("পড়")))
+                    .or_else(|| {
+                        scored_candidates
+                            .iter()
+                            .position(|(t, _, _)| t.starts_with("পড়"))
+                    })
             } else {
                 scored_candidates
                     .iter()
@@ -2740,16 +2756,14 @@ impl PhoneticSuggestion {
             && !has_english_tech_passthrough
         {
             let top_is_exact = scored_candidates[0].2.is_exact_phonetic > 0.5;
-            let top_is_exact_dict =
-                top_is_exact && scored_candidates[0].2.is_in_dict > 0.5;
+            let top_is_exact_dict = top_is_exact && scored_candidates[0].2.is_in_dict > 0.5;
             let top_text = &scored_candidates[0].0;
             let rerank_limit = scored_candidates.len().min(8);
             let mut top_texts: Vec<String> = scored_candidates[..rerank_limit]
                 .iter()
                 .filter(|(t, _, f)| {
                     if top_is_exact_dict {
-                        f.is_exact_phonetic > 0.5
-                            || lekhani_ai::are_bengali_homophones(top_text, t)
+                        f.is_exact_phonetic > 0.5 || lekhani_ai::are_bengali_homophones(top_text, t)
                     } else {
                         !top_is_exact
                             || f.is_exact_phonetic > 0.5
@@ -2973,7 +2987,6 @@ impl PhoneticSuggestion {
 
         (final_candidates, selected_index)
     }
-
 }
 
 #[path = "suggestion_helpers.rs"]

@@ -109,14 +109,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if parts.len() >= 2 {
                 let bn = canonicalize(parts[0].trim());
                 let lat = parts[1].trim().to_ascii_lowercase();
-                if is_valid_roman(&lat) && !bn.is_empty() && !quarantine_set.contains(&(bn.clone(), lat.clone())) {
+                if is_valid_roman(&lat)
+                    && !bn.is_empty()
+                    && !quarantine_set.contains(&(bn.clone(), lat.clone()))
+                {
                     if output_pairs.insert((bn, lat)) {
                         seed_count += 1;
                     }
                 }
             }
         }
-        println!("   └─ Ingested {} curated LLM Banglish seed pairs.", seed_count);
+        println!(
+            "   └─ Ingested {} curated LLM Banglish seed pairs.",
+            seed_count
+        );
     }
 
     // 3. Generate Synthetic Transliteration from Expanded Vocabulary

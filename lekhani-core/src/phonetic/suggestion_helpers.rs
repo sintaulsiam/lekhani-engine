@@ -260,9 +260,7 @@ impl PhoneticSuggestion {
                     continue;
                 }
                 let suffix_key = &middle[i..];
-                if has_whole_word_equiv
-                    && matches!(suffix_key, "ta" | "tar" | "ti" | "i" | "o")
-                {
+                if has_whole_word_equiv && matches!(suffix_key, "ta" | "tar" | "ti" | "i" | "o") {
                     continue;
                 }
                 if suffix_key == "tar" && middle.to_ascii_lowercase().ends_with("antar") {

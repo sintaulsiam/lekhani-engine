@@ -101,11 +101,7 @@ pub fn apply_contextual_homophone_rules(
     has_explicit_intent: bool,
     final_candidates: &mut Vec<String>,
 ) {
-    if strict_avro_mode
-        || has_explicit_intent
-        || !pre.is_empty()
-        || !post.is_empty()
-    {
+    if strict_avro_mode || has_explicit_intent || !pre.is_empty() || !post.is_empty() {
         return;
     }
 
@@ -161,9 +157,10 @@ pub fn apply_contextual_homophone_rules(
             None
         }
     } else if middle.eq_ignore_ascii_case("tini")
-        && !context
-            .last()
-            .is_some_and(|c| c.chars().all(|ch| ch.is_ascii_digit() || ('০'..='৯').contains(&ch)))
+        && !context.last().is_some_and(|c| {
+            c.chars()
+                .all(|ch| ch.is_ascii_digit() || ('০'..='৯').contains(&ch))
+        })
     {
         Some("তিনি")
     } else if middle.eq_ignore_ascii_case("shona") && has_ctx(&["খাঁটি"]) {
@@ -220,15 +217,39 @@ mod tests {
     fn test_resolve_acronym_with_suffix() {
         assert_eq!(resolve_acronym_with_suffix("vc").as_deref(), Some("ভিসি"));
         assert_eq!(resolve_acronym_with_suffix("vcr").as_deref(), Some("ভিসির"));
-        assert_eq!(resolve_acronym_with_suffix("vcke").as_deref(), Some("ভিসিকে"));
+        assert_eq!(
+            resolve_acronym_with_suffix("vcke").as_deref(),
+            Some("ভিসিকে")
+        );
         assert_eq!(resolve_acronym_with_suffix("dcr").as_deref(), Some("ডিসির"));
-        assert_eq!(resolve_acronym_with_suffix("tvte").as_deref(), Some("টিভিতে"));
-        assert_eq!(resolve_acronym_with_suffix("tvgulo").as_deref(), Some("টিভিগুলো"));
-        assert_eq!(resolve_acronym_with_suffix("mpder").as_deref(), Some("এমপিদের"));
-        assert_eq!(resolve_acronym_with_suffix("atmer").as_deref(), Some("এটিএমের"));
-        assert_eq!(resolve_acronym_with_suffix("pdfte").as_deref(), Some("পিডিএফে".replace("ে", "তে").as_str()));
-        assert_eq!(resolve_acronym_with_suffix("pdfe").as_deref(), Some("পিডিএফে"));
-        assert_eq!(resolve_acronym_with_suffix("cctvr").as_deref(), Some("সিসিটিভির"));
+        assert_eq!(
+            resolve_acronym_with_suffix("tvte").as_deref(),
+            Some("টিভিতে")
+        );
+        assert_eq!(
+            resolve_acronym_with_suffix("tvgulo").as_deref(),
+            Some("টিভিগুলো")
+        );
+        assert_eq!(
+            resolve_acronym_with_suffix("mpder").as_deref(),
+            Some("এমপিদের")
+        );
+        assert_eq!(
+            resolve_acronym_with_suffix("atmer").as_deref(),
+            Some("এটিএমের")
+        );
+        assert_eq!(
+            resolve_acronym_with_suffix("pdfte").as_deref(),
+            Some("পিডিএফে".replace("ে", "তে").as_str())
+        );
+        assert_eq!(
+            resolve_acronym_with_suffix("pdfe").as_deref(),
+            Some("পিডিএফে")
+        );
+        assert_eq!(
+            resolve_acronym_with_suffix("cctvr").as_deref(),
+            Some("সিসিটিভির")
+        );
         assert_eq!(resolve_acronym_with_suffix("kotha"), None);
     }
 }

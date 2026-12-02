@@ -423,10 +423,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
 
-        if matches!(
-            latin.as_str(),
-            "judge" | "friendly" | "fact" | "invoice"
-        ) {
+        if matches!(latin.as_str(), "judge" | "friendly" | "fact" | "invoice") {
             continue;
         }
         // Build candidate list (up to 2 candidates with sufficient agreement)

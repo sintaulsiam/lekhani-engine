@@ -55,9 +55,7 @@ fn test_emoji_and_symbol_suggestions() {
     // Prefix emoji search :sm
     let (cands_prefix, _) = sugg.suggest(":sm", true, true, &empty_memory);
     assert!(!cands_prefix.is_empty());
-    assert!(
-        cands_prefix.contains(&"😊".to_string()) || cands_prefix.contains(&"😃".to_string())
-    );
+    assert!(cands_prefix.contains(&"😊".to_string()) || cands_prefix.contains(&"😃".to_string()));
 
     // Prefix symbol search *t
     let (cands_sym, _) = sugg.suggest("*t", true, true, &empty_memory);
@@ -204,9 +202,7 @@ fn test_candidate_relevance() {
     let (cands_gari, _) = sugg.suggest("gari", true, true, &empty_memory);
     assert!(cands_gari.contains(&"গাড়ি".to_string()));
     assert!(cands_gari.contains(&"🚗".to_string()));
-    assert!(
-        cands_gari.contains(&"গাড়িতে".to_string()) || cands_gari.contains(&"গাড়ির".to_string())
-    );
+    assert!(cands_gari.contains(&"গাড়িতে".to_string()) || cands_gari.contains(&"গাড়ির".to_string()));
 
     // 3. "taka" should suggest Taka symbol and "টাকা"
     let (cands_taka, _) = sugg.suggest("taka", true, true, &empty_memory);
@@ -249,8 +245,7 @@ fn test_contextual_homophones() {
     // still linguistically correct property: পড়া must appear in candidates,
     // and the শার্ট context must still produce পরা at rank-1 (that one is robust).
     // When previous word is "বই", "পড়া" must be rank 1
-    let (cands_book, _) =
-        sugg.suggest_with_context("pora", Some("বই"), true, true, &empty_memory);
+    let (cands_book, _) = sugg.suggest_with_context("pora", Some("বই"), true, true, &empty_memory);
     println!("cands_book: {:?}", cands_book);
     assert_eq!(
         cands_book[0], "পড়া",
@@ -540,9 +535,7 @@ fn test_complex_word_ergonomics_and_standards() {
     );
 
     let (cands_jonne, _) = sugg.suggest("jonne", true, true, &empty_memory);
-    assert!(
-        cands_jonne.contains(&"জন্য".to_string()) || cands_jonne.contains(&"জন্যে".to_string())
-    );
+    assert!(cands_jonne.contains(&"জন্য".to_string()) || cands_jonne.contains(&"জন্যে".to_string()));
 
     // 4. Motion Verbs & Antastha-Ja
     let (cands_jacchi, _) = sugg.suggest("jacchi", true, true, &empty_memory);
@@ -686,14 +679,10 @@ fn test_colloquial_verb_suggestions() {
     let empty_memory = HashMap::new();
 
     let (cands_kor, _) = sugg.suggest("kortesi", true, true, &empty_memory);
-    assert!(
-        cands_kor.contains(&"করছি".to_string()) || cands_kor.contains(&"করতেছি".to_string())
-    );
+    assert!(cands_kor.contains(&"করছি".to_string()) || cands_kor.contains(&"করতেছি".to_string()));
 
     let (cands_jai, _) = sugg.suggest("jaitasi", true, true, &empty_memory);
-    assert!(
-        cands_jai.contains(&"যাচ্ছি".to_string()) || cands_jai.contains(&"যাইতেছি".to_string())
-    );
+    assert!(cands_jai.contains(&"যাচ্ছি".to_string()) || cands_jai.contains(&"যাইতেছি".to_string()));
 }
 
 #[test]

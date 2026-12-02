@@ -35,18 +35,39 @@ fn eval_dataset(sugg: &mut PhoneticSuggestion, pairs: &[(String, String)]) -> (u
     (hits, pairs.len())
 }
 
-fn update_all_weights(w: &mut RankWeights, chosen: &RankFeatures, rejected: &RankFeatures, lr: f32) {
-    w.is_in_dict = (w.is_in_dict + lr * (chosen.is_in_dict - rejected.is_in_dict)).clamp(200.0, 3000.0);
-    w.normalized_freq = (w.normalized_freq + lr * (chosen.normalized_freq - rejected.normalized_freq)).clamp(200.0, 2500.0);
-    w.is_high_freq = (w.is_high_freq + lr * (chosen.is_high_freq - rejected.is_high_freq)).clamp(0.0, 2000.0);
+fn update_all_weights(
+    w: &mut RankWeights,
+    chosen: &RankFeatures,
+    rejected: &RankFeatures,
+    lr: f32,
+) {
+    w.is_in_dict =
+        (w.is_in_dict + lr * (chosen.is_in_dict - rejected.is_in_dict)).clamp(200.0, 3000.0);
+    w.normalized_freq = (w.normalized_freq
+        + lr * (chosen.normalized_freq - rejected.normalized_freq))
+        .clamp(200.0, 2500.0);
+    w.is_high_freq =
+        (w.is_high_freq + lr * (chosen.is_high_freq - rejected.is_high_freq)).clamp(0.0, 2000.0);
     w.lm_score = (w.lm_score + lr * (chosen.lm_score - rejected.lm_score)).clamp(3000.0, 9000.0);
-    w.is_exact_phonetic = (w.is_exact_phonetic + lr * (chosen.is_exact_phonetic - rejected.is_exact_phonetic)).clamp(3000.0, 9000.0);
-    w.phonetic_similarity = (w.phonetic_similarity + lr * (chosen.phonetic_similarity - rejected.phonetic_similarity)).clamp(150.0, 1500.0);
-    w.avro_native_anchor = (w.avro_native_anchor + lr * (chosen.avro_native_anchor - rejected.avro_native_anchor)).clamp(800.0, 3500.0);
-    w.length_penalty = (w.length_penalty + lr * (chosen.length_penalty - rejected.length_penalty)).clamp(150.0, 1000.0);
-    w.source_weight = (w.source_weight + lr * (chosen.source_weight - rejected.source_weight)).clamp(1500.0, 5000.0);
-    w.clitic_alignment = (w.clitic_alignment + lr * (chosen.clitic_alignment - rejected.clitic_alignment)).clamp(2000.0, 5000.0);
-    w.intent_modifier_boost = (w.intent_modifier_boost + lr * (chosen.intent_modifier_boost - rejected.intent_modifier_boost)).clamp(2500.0, 7000.0);
+    w.is_exact_phonetic = (w.is_exact_phonetic
+        + lr * (chosen.is_exact_phonetic - rejected.is_exact_phonetic))
+        .clamp(3000.0, 9000.0);
+    w.phonetic_similarity = (w.phonetic_similarity
+        + lr * (chosen.phonetic_similarity - rejected.phonetic_similarity))
+        .clamp(150.0, 1500.0);
+    w.avro_native_anchor = (w.avro_native_anchor
+        + lr * (chosen.avro_native_anchor - rejected.avro_native_anchor))
+        .clamp(800.0, 3500.0);
+    w.length_penalty = (w.length_penalty + lr * (chosen.length_penalty - rejected.length_penalty))
+        .clamp(150.0, 1000.0);
+    w.source_weight = (w.source_weight + lr * (chosen.source_weight - rejected.source_weight))
+        .clamp(1500.0, 5000.0);
+    w.clitic_alignment = (w.clitic_alignment
+        + lr * (chosen.clitic_alignment - rejected.clitic_alignment))
+        .clamp(2000.0, 5000.0);
+    w.intent_modifier_boost = (w.intent_modifier_boost
+        + lr * (chosen.intent_modifier_boost - rejected.intent_modifier_boost))
+        .clamp(2500.0, 7000.0);
 }
 
 fn main() {
@@ -135,8 +156,15 @@ fn main() {
         }
     }
 
-    println!("Best feature-only Dev-A hits: {}/{}", best_feature_hits, all_samples.len());
-    println!("Tuned RankWeights:\n{}", serde_json::to_string_pretty(&best_weights).unwrap());
+    println!(
+        "Best feature-only Dev-A hits: {}/{}",
+        best_feature_hits,
+        all_samples.len()
+    );
+    println!(
+        "Tuned RankWeights:\n{}",
+        serde_json::to_string_pretty(&best_weights).unwrap()
+    );
 
     // Apply tuned weights end-to-end on Dev-A and Dev-B
     {

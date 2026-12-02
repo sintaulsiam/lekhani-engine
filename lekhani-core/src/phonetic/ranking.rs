@@ -324,8 +324,7 @@ fn has_phonetic_mismatch(ctx: &CandidateContext, cand_text: &str) -> bool {
         .chars()
         .next()
         .is_some_and(|c| matches!(c, '\u{0985}'..='\u{0994}'));
-    let dropped_initial_vowel =
-        input_starts_vowel && ctx.middle.len() >= 4 && !cand_starts_vowel;
+    let dropped_initial_vowel = input_starts_vowel && ctx.middle.len() >= 4 && !cand_starts_vowel;
 
     let input_starts_a_o = ctx.middle.starts_with(['a', 'A', 'o', 'O']);
     let cand_starts_e = cand_text.starts_with('এ');
@@ -333,11 +332,10 @@ fn has_phonetic_mismatch(ctx: &CandidateContext, cand_text: &str) -> bool {
         && !ctx.middle.starts_with("aa")
         && !ctx.middle.starts_with("Aa");
     let cand_starts_o = cand_text.starts_with('ও');
-    let vowel_mismatch =
-        (input_starts_a_o && cand_starts_e) || (input_starts_a && cand_starts_o);
+    let vowel_mismatch = (input_starts_a_o && cand_starts_e) || (input_starts_a && cand_starts_o);
 
-    let input_ends_ey = ctx.middle.len() >= 5
-        && (ctx.middle.ends_with("ey") || ctx.middle.ends_with("Ey"));
+    let input_ends_ey =
+        ctx.middle.len() >= 5 && (ctx.middle.ends_with("ey") || ctx.middle.ends_with("Ey"));
     let dropped_ey_suffix = input_ends_ey
         && !cand_text.ends_with('ে')
         && !cand_text.ends_with('ই')

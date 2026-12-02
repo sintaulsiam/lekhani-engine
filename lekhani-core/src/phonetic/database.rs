@@ -453,6 +453,8 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("jawa", "যাওয়া"),
     ("pera", "প্যারা"),
     ("shala", "শালা"),
+    ("bro", "ব্রো"),
+    ("khapang", "খাপ্যাং"),
     ("bhalo", "ভালো"),
     ("valo", "ভালো"),
     ("bhebe", "ভেবে"),
@@ -973,11 +975,7 @@ impl PhoneticDatabase {
                 let first_ends_o = first_word.is_some_and(|w| w.ends_with('ো'));
                 if !first_ends_o {
                     let direct = lekhani_parser::default_avro_parser().convert(input);
-                    let ends_in_conjunct = direct
-                        .chars()
-                        .rev()
-                        .nth(1)
-                        .is_some_and(|c| c == '্');
+                    let ends_in_conjunct = direct.chars().rev().nth(1).is_some_and(|c| c == '্');
                     if !ends_in_conjunct {
                         let with_o = if direct.ends_with('ো') {
                             direct
@@ -1036,11 +1034,7 @@ impl PhoneticDatabase {
         // when the direct Avro output ending in 'ো' is already an exact dictionary word.
         if is_trailing_o_candidate {
             let direct = lekhani_parser::default_avro_parser().convert(input);
-            let ends_in_conjunct = direct
-                .chars()
-                .rev()
-                .nth(1)
-                .is_some_and(|c| c == '্');
+            let ends_in_conjunct = direct.chars().rev().nth(1).is_some_and(|c| c == '্');
             if !ends_in_conjunct {
                 let with_o = if direct.ends_with('ো') {
                     direct
