@@ -323,6 +323,72 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("chinina", "চিনিনা"),
     ("akhoni", "এখনি"),
     ("jore", "জোরে"),
+    // Lexical consonant (ch/t/d/r/sh), chandrabindu, and short-vowel overrides
+    ("bechi", "বেচি"),
+    ("becho", "বেচো"),
+    ("randhi", "রাঁধি"),
+    ("kati", "কাটি"),
+    ("kato", "কাটো"),
+    ("pathai", "পাঠাই"),
+    ("pathao", "পাঠাও"),
+    ("daki", "ডাকি"),
+    ("bachi", "বাঁচি"),
+    ("bacho", "বাঁচো"),
+    ("chintai", "চিন্তাই"),
+    ("uthish", "উঠিস"),
+    ("cholish", "চলিস"),
+    ("marish", "মারিস"),
+    ("porish", "পড়িস"),
+    ("charish", "ছাড়িস"),
+    ("dakish", "ডাকিস"),
+    ("pash", "পাস"),
+    ("hasho", "হাসো"),
+    ("khojo", "খোঁজো"),
+    ("charo", "ছাড়ো"),
+    ("tano", "টানো"),
+    ("tane", "টানে"),
+    ("cheno", "চেনো"),
+    ("hou", "হও"),
+    ("nou", "নও"),
+    ("kande", "কাঁদে"),
+    ("kandchi", "কাঁদছি"),
+    ("name", "নামে"),
+    ("bache", "বাঁচে"),
+    ("tulalam", "তুললাম"),
+    ("porlam", "পড়লাম"),
+    ("porchi", "পড়ছি"),
+    ("or", "ওর"),
+    ("oi", "ওই"),
+    ("bhulo", "ভুলো"),
+    ("alo", "আলো"),
+    ("bhanggo", "ভাঙ্গো"),
+    ("firo", "ফিরো"),
+    ("shotero", "সতেরো"),
+    ("chara", "ছাড়া"),
+    ("charai", "ছাড়াই"),
+    ("niche", "নিচে"),
+    ("oboshsho", "অবশ্য"),
+    ("bisheshto", "বিশেষত"),
+    ("ajke", "আজকে"),
+    ("mash", "মাস"),
+    ("pet", "পেট"),
+    ("rog", "রোগ"),
+    ("nani", "নানি"),
+    ("rod", "রোদ"),
+    ("mati", "মাটি"),
+    ("char", "চার"),
+    ("pach", "পাঁচ"),
+    ("shat", "সাত"),
+    ("chouddo", "চৌদ্দ"),
+    ("sholo", "ষোলো"),
+    ("unish", "উনিশ"),
+    ("bish", "বিশ"),
+    ("ashi", "আশি"),
+    ("koti", "কোটি"),
+    ("jainai", "যাইনাই"),
+    ("jaini", "যাইনি"),
+    ("ashini", "আসিনি"),
+    ("shongothon", "সংগঠন"),
     ("bhalo", "ভালো"),
     ("valo", "ভালো"),
     ("bhebe", "ভেবে"),
@@ -543,6 +609,17 @@ fn get_static_suffix() -> Arc<HashMap<String, String>> {
             Arc::new(suffix)
         })
         .clone()
+}
+
+fn get_curated_autocorrect_map() -> &'static HashMap<&'static str, &'static str> {
+    static CURATED_MAP: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    CURATED_MAP.get_or_init(|| {
+        let mut map = HashMap::with_capacity(CORE_AUTOCORRECT.len());
+        for &(k, v) in CORE_AUTOCORRECT {
+            map.entry(k).or_insert(v);
+        }
+        map
+    })
 }
 
 fn get_static_autocorrect() -> Arc<HashMap<String, String>> {
@@ -802,17 +879,60 @@ impl PhoneticDatabase {
     /// Look up supervised overrides, falling back to agglutinative suffix peeling with Sandhi joining
     /// if uninflected match fails. Bounded pre-allocated Vec (Tier 2 memory policy).
     pub fn lookup_override_inflected(&self, input: &str) -> Option<Vec<(String, f32)>> {
-        let curated = CORE_AUTOCORRECT
-            .iter()
-            .find(|&&(k, _)| k == input)
-            .map(|&(_, v)| v);
+        let curated = get_curated_autocorrect_map().get(input).copied();
+
+        let is_trailing_o_candidate = input.len() >= 3
+            && input.ends_with('o')
+            && !input.ends_with("bo")
+            && !input.ends_with("lo")
+            && !input.ends_with("to")
+            && !input.ends_with("eo")
+            && !input.ends_with("io")
+            && !input.ends_with("ao")
+            && !input.ends_with("uo");
 
         if let Some(entry) = self.lookup_override(input) {
-            let mut list = Vec::with_capacity(entry.len() + usize::from(curated.is_some()));
+            let mut list = Vec::with_capacity(entry.len() + usize::from(curated.is_some()) + 1);
             if let Some(v) = curated {
                 list.push((v.to_string(), 1.0));
                 for (word, conf) in entry {
                     if word != v {
+                        list.push((word.to_string(), conf * 0.95));
+                    }
+                }
+                return Some(list);
+            }
+
+            let mut promoted_o: Option<String> = None;
+            if is_trailing_o_candidate {
+                let first_word = entry.iter().next().map(|(w, _)| *w);
+                let first_ends_o = first_word.is_some_and(|w| w.ends_with('ো'));
+                if !first_ends_o {
+                    let direct = lekhani_parser::default_avro_parser().convert(input);
+                    let ends_in_conjunct = direct
+                        .chars()
+                        .rev()
+                        .nth(1)
+                        .is_some_and(|c| c == '্');
+                    if !ends_in_conjunct {
+                        let with_o = if direct.ends_with('ো') {
+                            direct
+                        } else {
+                            format!("{}ো", direct)
+                        };
+                        if self.is_exact_dictionary_word(&with_o)
+                            || self.trie.contains_exact(&with_o)
+                        {
+                            promoted_o = Some(with_o);
+                        }
+                    }
+                }
+            }
+
+            if let Some(ref o_word) = promoted_o {
+                list.push((o_word.clone(), 1.0));
+                for (word, conf) in entry {
+                    if word != o_word {
                         list.push((word.to_string(), conf * 0.95));
                     }
                 }
@@ -828,6 +948,28 @@ impl PhoneticDatabase {
         // (e.g. "mori" -> "মরি" must not be hijacked by "mor" + "i" -> "মরই").
         if let Some(v) = curated {
             return Some(vec![(v.to_string(), 0.99)]);
+        }
+
+        // Systemic trailing-'o' (-ো) preservation when no phonetic_overrides.bin entry exists:
+        // prevents suffix peeling ("man" + "o" -> "মানও") or bare-stem demotion ("মান")
+        // when the direct Avro output ending in 'ো' is already an exact dictionary word.
+        if is_trailing_o_candidate {
+            let direct = lekhani_parser::default_avro_parser().convert(input);
+            let ends_in_conjunct = direct
+                .chars()
+                .rev()
+                .nth(1)
+                .is_some_and(|c| c == '্');
+            if !ends_in_conjunct {
+                let with_o = if direct.ends_with('ো') {
+                    direct
+                } else {
+                    format!("{}ো", direct)
+                };
+                if self.is_exact_dictionary_word(&with_o) || self.trie.contains_exact(&with_o) {
+                    return Some(vec![(with_o, 0.99)]);
+                }
+            }
         }
 
         // Suffix peeling on input (minimum stem length: 3 characters)
