@@ -295,6 +295,34 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("bolo", "বলো"),
     ("jano", "জানো"),
     ("abasthantar", "অবস্থান্তর"),
+    ("pori", "পড়ি"),
+    ("chari", "ছাড়ি"),
+    ("charao", "ছাড়াও"),
+    ("kandi", "কাঁদি"),
+    ("jash", "যাস"),
+    ("dish", "দিস"),
+    ("thakish", "থাকিস"),
+    ("ashish", "আসিস"),
+    ("parish", "পারিস"),
+    ("bosho", "বসো"),
+    ("maro", "মারো"),
+    ("khelo", "খেলো"),
+    ("lekho", "লেখো"),
+    ("tolo", "তোলো"),
+    ("jeto", "যেত"),
+    ("ashto", "আসত"),
+    ("jacchilam", "যাচ্ছিলাম"),
+    ("tora", "তোরা"),
+    ("oke", "ওকে"),
+    ("kara", "কারা"),
+    ("chilo", "ছিল"),
+    ("poisha", "পয়সা"),
+    ("bazar", "বাজার"),
+    ("haan", "হ্যাঁ"),
+    ("hyan", "হ্যাঁ"),
+    ("chinina", "চিনিনা"),
+    ("akhoni", "এখনি"),
+    ("jore", "জোরে"),
     ("bhalo", "ভালো"),
     ("valo", "ভালো"),
     ("bhebe", "ভেবে"),
@@ -809,6 +837,13 @@ impl PhoneticDatabase {
 
         for &(latin_suf, bengali_suf) in Self::OVERRIDE_SUFFIXES {
             if input.ends_with(latin_suf) && input.len() > latin_suf.len() {
+                if latin_suf == "i" || latin_suf == "o" {
+                    let direct = lekhani_parser::default_avro_parser().convert(input);
+                    if self.is_exact_dictionary_word(&direct) || self.trie.contains_exact(&direct)
+                    {
+                        return None;
+                    }
+                }
                 let stem = &input[..input.len() - latin_suf.len()];
                 if stem.chars().count() >= 3 {
                     if let Some(entry) = self.lookup_override(stem) {
