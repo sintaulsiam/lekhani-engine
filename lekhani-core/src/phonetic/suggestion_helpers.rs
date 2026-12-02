@@ -254,6 +254,21 @@ impl PhoneticSuggestion {
                 if suffix_key == "tar" && middle.to_ascii_lowercase().ends_with("antar") {
                     continue;
                 }
+                if suffix_key == "ta" {
+                    let lower_mid = middle.to_ascii_lowercase();
+                    if lower_mid.ends_with("ota")
+                        || lower_mid.ends_with("nta")
+                        || lower_mid.ends_with("sta")
+                    {
+                        continue;
+                    }
+                    let direct_ta = self.convert_phonetic(middle);
+                    if self.database.is_exact_dictionary_word(&direct_ta)
+                        || self.database.trie.contains_exact(&direct_ta)
+                    {
+                        continue;
+                    }
+                }
                 if let Some(suffix) = self.database.find_suffix(suffix_key) {
                     let base_key = &middle[..i];
                     let mut base_candidates = Vec::new();

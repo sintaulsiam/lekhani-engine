@@ -1089,8 +1089,16 @@ impl PhoneticSuggestion {
                 );
                 ctx_probe.into_iter().next()
             };
+            let has_whole_dict_equiv = !self
+                .database
+                .suggest_phonetic_equivalences(middle, |k| self.convert_phonetic(k), 1)
+                .is_empty();
             let d = super::morphology::decompose_dialect_verbal_token(middle, resolve_stem);
-            let c = super::morphology::decompose_compound_token(middle, resolve_stem);
+            let c = if has_whole_dict_equiv {
+                None
+            } else {
+                super::morphology::decompose_compound_token(middle, resolve_stem)
+            };
             if d.is_some() || c.is_some() {
                 Some((d, c))
             } else {

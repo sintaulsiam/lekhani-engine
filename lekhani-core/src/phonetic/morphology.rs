@@ -680,6 +680,11 @@ where
         if suf == "tar" && lower.ends_with("antar") {
             continue;
         }
+        if suf == "ta"
+            && (lower.ends_with("ota") || lower.ends_with("nta") || lower.ends_with("sta"))
+        {
+            continue;
+        }
         if lower.ends_with(suf) && lower.len() >= suf.len() + 3 {
             let stem = &lower[..lower.len() - suf.len()];
             if let Some(stem_bn) = resolve_stem(stem) {

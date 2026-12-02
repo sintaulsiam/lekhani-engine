@@ -389,6 +389,31 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("jaini", "যাইনি"),
     ("ashini", "আসিনি"),
     ("shongothon", "সংগঠন"),
+    // Additional curated lexical overrides from audit_new
+    ("bhasho", "ভাসো"),
+    ("kando", "কাঁদো"),
+    ("randho", "রাঁধো"),
+    ("shada", "সাদা"),
+    ("kalo", "কালো"),
+    ("loha", "লোহা"),
+    ("jhor", "ঝড়"),
+    ("thanda", "ঠাণ্ডা"),
+    ("shokto", "শক্ত"),
+    ("tok", "টক"),
+    ("nonta", "নোনতা"),
+    ("bashi", "বাসি"),
+    ("kacha", "কাঁচা"),
+    ("chhera", "ছেঁড়া"),
+    ("boka", "বোকা"),
+    ("chalak", "চালাক"),
+    ("shosta", "সস্তা"),
+    ("moron", "মরণ"),
+    ("punno", "পুণ্য"),
+    ("lobh", "লোভ"),
+    ("cheshta", "চেষ্টা"),
+    ("joishtho", "জ্যৈষ্ঠ"),
+    ("asharh", "আষাঢ়"),
+    ("borsha", "বর্ষা"),
     ("bhalo", "ভালো"),
     ("valo", "ভালো"),
     ("bhebe", "ভেবে"),
@@ -989,6 +1014,17 @@ impl PhoneticDatabase {
                 let stem = &input[..input.len() - latin_suf.len()];
                 if stem.chars().count() >= 3 {
                     if let Some(entry) = self.lookup_override(stem) {
+                        if latin_suf == "i" || latin_suf == "o" {
+                            let vowel_kar = if latin_suf == "i" { 'ি' } else { 'ো' };
+                            for (stem_word, conf) in entry {
+                                let kar_word = format!("{}{}", stem_word, vowel_kar);
+                                if self.is_exact_dictionary_word(&kar_word)
+                                    || self.trie.contains_exact(&kar_word)
+                                {
+                                    return Some(vec![(kar_word, conf * 0.99)]);
+                                }
+                            }
+                        }
                         let mut list = Vec::with_capacity(entry.len());
                         for (stem_word, conf) in entry {
                             let synthesized =
