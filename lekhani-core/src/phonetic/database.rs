@@ -414,6 +414,19 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("joishtho", "জ্যৈষ্ঠ"),
     ("asharh", "আষাঢ়"),
     ("borsha", "বর্ষা"),
+    // Phase 3 lexical overrides from audit_more2
+    ("joggota", "যোগ্যতা"),
+    ("shomota", "সমতা"),
+    ("shuta", "সুতা"),
+    ("choshma", "চশমা"),
+    ("kachi", "কাঁচি"),
+    ("jele", "জেলে"),
+    ("kormochari", "কর্মচারী"),
+    ("krishok", "কৃষক"),
+    ("byabshayi", "ব্যবসায়ী"),
+    ("khelowar", "খেলোয়াড়"),
+    ("nach", "নাচ"),
+    ("uponnash", "উপন্যাস"),
     ("bhalo", "ভালো"),
     ("valo", "ভালো"),
     ("bhebe", "ভেবে"),
@@ -1004,9 +1017,17 @@ impl PhoneticDatabase {
 
         for &(latin_suf, bengali_suf) in Self::OVERRIDE_SUFFIXES {
             if input.ends_with(latin_suf) && input.len() > latin_suf.len() {
-                if latin_suf == "i" || latin_suf == "o" {
+                if matches!(latin_suf, "i" | "o" | "ta" | "tar" | "ti") {
                     let direct = lekhani_parser::default_avro_parser().convert(input);
-                    if self.is_exact_dictionary_word(&direct) || self.trie.contains_exact(&direct)
+                    if self.is_exact_dictionary_word(&direct)
+                        || self.trie.contains_exact(&direct)
+                        || !self
+                            .suggest_phonetic_equivalences(
+                                input,
+                                |k| lekhani_parser::default_avro_parser().convert(k),
+                                1,
+                            )
+                            .is_empty()
                     {
                         return None;
                     }

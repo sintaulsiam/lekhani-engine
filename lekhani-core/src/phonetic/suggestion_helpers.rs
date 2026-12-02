@@ -245,12 +245,26 @@ impl PhoneticSuggestion {
         let mut list = Vec::new();
 
         if middle.chars().count() > 2 {
+            let has_whole_word_equiv = !self
+                .database
+                .suggest_phonetic_equivalences(middle, |k| self.convert_phonetic(k), 1)
+                .is_empty()
+                || self.database.lookup_skeleton(middle).iter().any(|w| {
+                    (w.ends_with("তা") || w.ends_with("তি") || w.ends_with("ন্তর"))
+                        && (self.database.is_exact_dictionary_word(w)
+                            || self.database.trie.contains_exact(w))
+                });
             for (i, _) in middle.char_indices().skip(1) {
                 // Suffix split point cannot cut strictly inside an atomic layout digraph
                 if fuzzy::cuts_layout_digraph(middle, i) {
                     continue;
                 }
                 let suffix_key = &middle[i..];
+                if has_whole_word_equiv
+                    && matches!(suffix_key, "ta" | "tar" | "ti" | "i" | "o")
+                {
+                    continue;
+                }
                 if suffix_key == "tar" && middle.to_ascii_lowercase().ends_with("antar") {
                     continue;
                 }
