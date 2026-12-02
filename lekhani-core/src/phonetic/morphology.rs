@@ -681,7 +681,10 @@ where
             continue;
         }
         if suf == "ta"
-            && (lower.ends_with("ota") || lower.ends_with("nta") || lower.ends_with("sta"))
+            && (lower.ends_with("ota")
+                || lower.ends_with("ita")
+                || lower.ends_with("nta")
+                || lower.ends_with("sta"))
         {
             continue;
         }

@@ -271,6 +271,7 @@ impl PhoneticSuggestion {
                 if suffix_key == "ta" {
                     let lower_mid = middle.to_ascii_lowercase();
                     if lower_mid.ends_with("ota")
+                        || lower_mid.ends_with("ita")
                         || lower_mid.ends_with("nta")
                         || lower_mid.ends_with("sta")
                     {
