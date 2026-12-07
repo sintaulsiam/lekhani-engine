@@ -1997,6 +1997,9 @@ impl PhoneticSuggestion {
             let min_split = 3;
             let max_split = middle.len().saturating_sub(3);
             for split_idx in min_split..=max_split {
+                if !middle.is_char_boundary(split_idx) {
+                    continue;
+                }
                 let part1 = &middle[..split_idx];
                 let part2 = &middle[split_idx..];
                 let conv1 = self.convert_phonetic(part1);
