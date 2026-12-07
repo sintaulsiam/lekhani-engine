@@ -2031,6 +2031,23 @@ impl PhoneticSuggestion {
             }
         }
 
+        if !is_primary_in_dict && !has_explicit_intent {
+            let split_cands = crate::phonetic::text_utils::collect_split_conjunct_candidates(
+                middle,
+                primary,
+                |s| self.convert_phonetic(s),
+            );
+            for split_cand in split_cands {
+                add_cand(
+                    split_cand,
+                    CandidateSource::DirectTransliteration,
+                    1500,
+                    &mut raw_candidates,
+                    &mut seen,
+                );
+            }
+        }
+
         let mut scored_candidates: Vec<(String, i32, RankFeatures)> =
             Vec::with_capacity(raw_candidates.len());
         let mut s2s_scratch = self.seq2seq.as_ref().map(|m| m.create_scratch());

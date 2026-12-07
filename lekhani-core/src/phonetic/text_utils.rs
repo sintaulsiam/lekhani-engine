@@ -118,3 +118,65 @@ pub fn split_word_punct(input: &str) -> (&str, &str, &str) {
 fn is_punct_byte(b: u8) -> bool {
     b.is_ascii_punctuation() && b != b'`'
 }
+
+#[inline]
+fn is_ascii_consonant(b: u8) -> bool {
+    b.is_ascii_alphabetic() && !matches!(b.to_ascii_lowercase(), b'a' | b'e' | b'i' | b'o' | b'u')
+}
+
+#[inline]
+fn is_single_aspirate_digraph(prev: u8, curr: u8) -> bool {
+    curr.eq_ignore_ascii_case(&b'h')
+        && matches!(
+            prev.to_ascii_lowercase(),
+            b'c' | b'k' | b'g' | b'j' | b't' | b'd' | b'p' | b'b' | b's'
+        )
+}
+
+/// Generates up to 2 unmerged consonant-cluster variants (e.g. `sintaul` -> `sin`taul` -> `সিনতাউল`)
+/// for OOV words so users can pick the unmerged form in one tap/keystroke without typing a separator.
+pub fn collect_split_conjunct_candidates<F>(
+    input: &str,
+    base_norm: &str,
+    convert_nfc: F,
+) -> Vec<String>
+where
+    F: Fn(&str) -> String,
+{
+    if !input.is_ascii()
+        || input.len() < 4
+        || input.contains('`')
+        || !base_norm.contains('\u{09CD}')
+    {
+        return Vec::new();
+    }
+    let bytes = input.as_bytes();
+    let base_viramas = base_norm.matches('\u{09CD}').count();
+    let mut out = Vec::with_capacity(2);
+    let mut buf = String::with_capacity(input.len() + 1);
+
+    for i in 1..bytes.len() {
+        if !is_ascii_consonant(bytes[i - 1]) || !is_ascii_consonant(bytes[i]) {
+            continue;
+        }
+        if is_single_aspirate_digraph(bytes[i - 1], bytes[i]) {
+            continue;
+        }
+        buf.clear();
+        buf.push_str(&input[..i]);
+        buf.push('`');
+        buf.push_str(&input[i..]);
+        let converted = convert_nfc(&buf);
+        if !converted.is_empty()
+            && converted != base_norm
+            && converted.matches('\u{09CD}').count() < base_viramas
+            && !out.contains(&converted)
+        {
+            out.push(converted);
+            if out.len() >= 2 {
+                break;
+            }
+        }
+    }
+    out
+}

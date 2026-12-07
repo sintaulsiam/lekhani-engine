@@ -1,7 +1,9 @@
 //! Deterministic, bounded-time fuzz/property tests for `lekhani-core` and `lekhani-parser`.
 //! Runs on stable Rust inside `cargo test` without unbounded memory or CPU usage.
 
+use hashbrown::HashMap;
 use lekhani_core::keycodes::KeycodeMapper;
+use lekhani_core::phonetic::PhoneticSuggestion;
 use lekhani_core::session::InputSession;
 use lekhani_core::trie::PrefixTrie;
 use lekhani_parser::{get_default_avro_layout, LekhaniParser};
@@ -97,5 +99,28 @@ fn fuzz_malformed_binary_trie_deserialization() {
             bytes.push((rng.next() & 0xFF) as u8);
         }
         let _ = PrefixTrie::from_binary(&bytes);
+    }
+}
+
+#[test]
+fn fuzz_phonetic_suggestion_mixed_unicode() {
+    let mut sugg = PhoneticSuggestion::new();
+    let empty_memory = HashMap::new();
+    let tokens = [
+        "s", "i", "n", "t", "a", "u", "l", "o", "k", "h", "⇧", "ক", "া", "্", "😊", "`", "^", ".",
+    ];
+    let mut rng = Rng(0xCAFE_BABE_1234_5678);
+    let mut buf = String::with_capacity(64);
+
+    for _ in 0..1_000 {
+        buf.clear();
+        let len = 1 + rng.idx(18);
+        for _ in 0..len {
+            buf.push_str(tokens[rng.idx(tokens.len())]);
+        }
+        let (cands, _) = sugg.suggest(&buf, true, true, &empty_memory);
+        for c in cands {
+            assert!(std::str::from_utf8(c.as_bytes()).is_ok());
+        }
     }
 }

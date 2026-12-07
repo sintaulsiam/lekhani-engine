@@ -276,6 +276,8 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("manushera", "মানুষেরা"),
     ("porikkhay", "পরীক্ষায়"),
     ("porikkhar", "পরীক্ষার"),
+    ("parikkha", "পরীক্ষা"),
+    ("kkh", "ক্ষ"),
     ("acho", "আছো"),
     ("korcho", "করছো"),
     ("esho", "এসো"),
