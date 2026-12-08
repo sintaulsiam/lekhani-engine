@@ -458,4 +458,18 @@ fn test_lps_v2_compression_nasals_and_loanwords() {
             .contains(&"ফ্রেন্ড".to_string()),
         "frend should include ফ্রেন্ড"
     );
+
+    // ম-ফলা clusters: ত্ম, দ্ম, ন্ম
+    assert!(
+        engine
+            .convert_to_strings("atmotyag")
+            .contains(&"আত্মত্যাগ".to_string()),
+        "atmotyag should include আত্মত্যাগ"
+    );
+    assert!(
+        engine
+            .convert_to_strings("jonmo")
+            .contains(&"জন্ম".to_string()),
+        "jonmo should include জন্ম"
+    );
 }
