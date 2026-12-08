@@ -142,9 +142,9 @@ pub fn expand_stage1(tokens: &[Stage0Token]) -> Vec<Stage1Path> {
         }
 
         // Bounded beam pruning (limit path explosion per token step)
-        if next_paths.len() > 32 {
+        if next_paths.len() > 48 {
             next_paths.sort_by_key(|p| p.rule_cost);
-            next_paths.truncate(32);
+            next_paths.truncate(48);
         }
 
         paths = next_paths;
@@ -463,7 +463,7 @@ fn resolve_phonetic_token(
         "kh" => ("খ", "খ", &["খ"][..]),
         "g" => ("গ", "গ", &["গ"][..]),
         "gh" => ("ঘ", "ঘ", &["ঘ"][..]),
-        "c" | "ch" => ("চ", "চ", &["চ"][..]),
+        "c" | "ch" => ("চ", "চ", &["চ", "ছ"][..]),
         "chh" => ("ছ", "ছ", &["ছ"][..]),
         "j" => {
             if lock_count == 1 {
@@ -606,8 +606,8 @@ fn resolve_phonetic_token(
         }
         "z" => ("জ", "জ", &["জ"][..]),
         "v" => ("ভ", "ভ", &["ভ"][..]),
-        "q" => ("ক", "ক", &["ক"][..]),
-        "x" => ("ক্স", "ক্স", &["ক্স"][..]),
+        "q" => ("ক", "ক", &["ক", "জ্ঞ"][..]),
+        "x" => ("ক্ষ", "ক্ষ", &["ক্ষ", "ক্স"][..]),
         "ksh" => ("ক্ষ", "ক্ষ", &["ক্ষ"][..]),
         "gg" => {
             // D2: Generate both জ্ঞ and গ্গ
@@ -678,6 +678,40 @@ fn resolve_phonetic_token(
     if tok == "ng" && lock_count == 0 {
         let alt_act = if c_active == "ং" { "ঙ" } else { "ং" };
         branches.push((vec![make_unit(alt_act)], 1));
+    }
+
+    if (tok == "c" || tok == "ch") && lock_count == 0 {
+        branches.push((vec![make_unit("ছ")], 1));
+    }
+
+    if tok == "x" && lock_count == 0 {
+        branches.push((vec![make_unit("ক্স")], 1));
+    }
+
+    if tok == "q" && lock_count == 0 {
+        branches.push((vec![make_unit("জ্ঞ")], 1));
+    }
+
+    if tok == "t" && lock_count == 0 && is_prev_consonant {
+        branches.push((vec![make_unit("ট")], 1));
+    }
+
+    if tok == "d" && lock_count == 0 && is_prev_consonant {
+        branches.push((vec![make_unit("ড")], 1));
+    }
+
+    if tok == "n" && lock_count == 0 {
+        if let Some(TokenKind::Phonetic(ref np)) = next_tok.map(|t| &t.kind) {
+            let assimilated = match np.as_str() {
+                "k" | "kh" | "g" | "gh" => Some("ঙ"),
+                "c" | "ch" | "chh" | "j" | "jh" => Some("ঞ"),
+                "t" | "th" | "d" | "dh" => Some("ণ"),
+                _ => None,
+            };
+            if let Some(nasal) = assimilated {
+                branches.push((vec![make_unit(nasal)], 1));
+            }
+        }
     }
 
     if tok == "gg" {

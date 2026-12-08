@@ -24,6 +24,34 @@ pub struct LpsLetterChip {
 
 /// Checks if a 2-consonant or 3-consonant cluster is in the licit cluster table.
 pub fn is_licit_cluster(c1: &str, c2: &str) -> bool {
+    if c2 == "র"
+        && matches!(
+            c1,
+            "ক" | "খ"
+                | "গ"
+                | "ঘ"
+                | "চ"
+                | "জ"
+                | "ট"
+                | "ড"
+                | "ত"
+                | "থ"
+                | "দ"
+                | "ধ"
+                | "ন"
+                | "প"
+                | "ফ"
+                | "ব"
+                | "ভ"
+                | "ম"
+                | "শ"
+                | "ষ"
+                | "স"
+                | "হ"
+        )
+    {
+        return true;
+    }
     matches!(
         (c1, c2),
         ("ক", "ত") // ক্ত
@@ -85,6 +113,11 @@ pub fn is_licit_cluster(c1: &str, c2: &str) -> bool {
             | ("দ", "ব") // দ্ব
             | ("ট", "ট") // ট্ট
             | ("ড", "ড") // ড্ড
+            | ("স", "ট") // স্ট (স্টেশন, পোস্ট)
+            | ("ন", "ট") // ন্ট (সেন্টার, কন্টেন্ট)
+            | ("ন", "ড") // ন্ড (ফ্রেন্ড, ব্যান্ড)
+            | ("র", "ট") // র্ট
+            | ("র", "ড") // র্ড
     )
 }
 

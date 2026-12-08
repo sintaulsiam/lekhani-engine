@@ -390,3 +390,72 @@ fn test_lps_section12_exact_invariants() {
         );
     }
 }
+
+#[test]
+fn test_lps_v2_compression_nasals_and_loanwords() {
+    let engine = LpsEngine::new();
+
+    // c / ch -> চ, ছ
+    assert!(
+        engine
+            .convert_to_strings("achen")
+            .contains(&"আছেন".to_string()),
+        "achen should include আছেন"
+    );
+    assert!(
+        engine
+            .convert_to_strings("cilo")
+            .contains(&"ছিল".to_string()),
+        "cilo should include ছিল"
+    );
+
+    // x -> ক্ষ, ক্স
+    assert!(
+        engine
+            .convert_to_strings("xoma")
+            .contains(&"ক্ষমা".to_string()),
+        "xoma should include ক্ষমা"
+    );
+    assert!(
+        engine
+            .convert_to_strings("shixa")
+            .contains(&"শিক্ষা".to_string()),
+        "shixa should include শিক্ষা"
+    );
+
+    // q -> ক, জ্ঞ
+    assert!(
+        engine
+            .convert_to_strings("biqan")
+            .contains(&"বিজ্ঞান".to_string()),
+        "biqan should include বিজ্ঞান"
+    );
+
+    // Nasal assimilation: chonchol -> চঞ্চল, ghonta -> ঘণ্টা
+    assert!(
+        engine
+            .convert_to_strings("chonchol")
+            .contains(&"চঞ্চল".to_string()),
+        "chonchol should include চঞ্চল"
+    );
+    assert!(
+        engine
+            .convert_to_strings("ghonta")
+            .contains(&"ঘণ্টা".to_string()),
+        "ghonta should include ঘণ্টা"
+    );
+
+    // Modern loanword clusters: স্ট, ন্ড
+    assert!(
+        engine
+            .convert_to_strings("post")
+            .contains(&"পোস্ট".to_string()),
+        "post should include পোস্ট"
+    );
+    assert!(
+        engine
+            .convert_to_strings("frend")
+            .contains(&"ফ্রেন্ড".to_string()),
+        "frend should include ফ্রেন্ড"
+    );
+}
