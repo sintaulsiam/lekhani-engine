@@ -727,5 +727,29 @@ fn resolve_phonetic_token(
         branches.push((vec![make_unit("গ্গ")], 1));
     }
 
+    if tok == "ny" && lock_count == 0 {
+        let ya_phola = PronunciationUnit::Consonant {
+            primary: "য".to_string(),
+            variants: vec!["্য".to_string(), "য়".to_string(), "য".to_string()],
+            active: "্য".to_string(),
+            is_cluster_head: false,
+        };
+        let n_unit = PronunciationUnit::Consonant {
+            primary: "ন".to_string(),
+            variants: vec!["ন".to_string(), "ণ".to_string()],
+            active: "ন".to_string(),
+            is_cluster_head: false,
+        };
+        let nn_unit = PronunciationUnit::Consonant {
+            primary: "ন".to_string(),
+            variants: vec!["ন".to_string(), "ণ".to_string()],
+            active: "ণ".to_string(),
+            is_cluster_head: false,
+        };
+        // ny is frequently ন্য / ণ্য (e.g. binyas -> বিন্যাস, shuny -> শূন্য, okormony -> অকর্মণ্য)
+        branches.push((vec![n_unit, ya_phola.clone()], 0));
+        branches.push((vec![nn_unit, ya_phola], 1));
+    }
+
     branches
 }

@@ -493,4 +493,22 @@ fn test_lps_v2_compression_nasals_and_loanwords() {
             .contains(&"অকুণ্ঠ".to_string()),
         "okunth should include অকুণ্ঠ"
     );
+    assert!(
+        engine
+            .convert_to_strings("oksijen")
+            .contains(&"অক্সিজেন".to_string()),
+        "oksijen should include অক্সিজেন"
+    );
+    assert!(
+        engine
+            .convert_to_strings("oklesh")
+            .contains(&"অক্লেশ".to_string()),
+        "oklesh should include অক্লেশ"
+    );
+    assert!(
+        engine
+            .convert_to_strings("binyas")
+            .contains(&"বিন্যাস".to_string()),
+        "binyas should include বিন্যাস"
+    );
 }
