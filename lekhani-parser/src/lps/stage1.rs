@@ -419,14 +419,19 @@ fn resolve_phonetic_token(
                     0,
                 ));
             } else {
-                // ri branches into ঋ/ৃ and র + ি
+                // ri after a vowel (e.g. kari, nari) defaults to র+ি (রি) over ঋ.
+                let (ri_vowel_cost, ri_cons_cost) = if !is_first && precedes_independent {
+                    (2, 0)
+                } else {
+                    (0, 1)
+                };
                 branches.push((
                     vec![PronunciationUnit::Vowel {
                         independent: "ঋ",
                         dependent: "ৃ",
                         active_independent: precedes_independent,
                     }],
-                    0,
+                    ri_vowel_cost,
                 ));
                 branches.push((
                     vec![
@@ -442,7 +447,7 @@ fn resolve_phonetic_token(
                             active_independent: false,
                         },
                     ],
-                    1,
+                    ri_cons_cost,
                 ));
             }
             return branches;
@@ -694,6 +699,10 @@ fn resolve_phonetic_token(
 
     if tok == "t" && lock_count == 0 && is_prev_consonant {
         branches.push((vec![make_unit("ট")], 1));
+    }
+
+    if tok == "th" && lock_count == 0 && is_prev_consonant {
+        branches.push((vec![make_unit("ঠ")], 1));
     }
 
     if tok == "d" && lock_count == 0 && is_prev_consonant {

@@ -197,7 +197,8 @@ pub fn realize_path(path: &Stage1Path) -> LpsCandidate {
                         active: ref next_c, ..
                     } = path.units[i + 1]
                     {
-                        if next_c != "র" && next_c != "ড়" && next_c != "ঢ়" {
+                        if next_c != "র" && next_c != "ড়" && next_c != "ঢ়" && next_c != "্য"
+                        {
                             // Render reph: র + ্ + C
                             out.push('র');
                             out.push('্');

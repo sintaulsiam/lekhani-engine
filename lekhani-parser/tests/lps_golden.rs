@@ -472,4 +472,25 @@ fn test_lps_v2_compression_nasals_and_loanwords() {
             .contains(&"জন্ম".to_string()),
         "jonmo should include জন্ম"
     );
+
+    // ri after vowel -> রি, র+্য without double hasanta, ন+থ -> ণ্ঠ
+    let kari = engine.convert_to_strings("kari");
+    assert_eq!(
+        kari.first().map(String::as_str),
+        Some("কারি"),
+        "kari should default to কারি, got {:?}",
+        kari
+    );
+    let okary = engine.convert_to_strings("okary");
+    assert!(
+        okary.iter().all(|c| !c.contains("\u{09CD}\u{09CD}")),
+        "okary must never emit double hasanta, got {:?}",
+        okary
+    );
+    assert!(
+        engine
+            .convert_to_strings("okunth")
+            .contains(&"অকুণ্ঠ".to_string()),
+        "okunth should include অকুণ্ঠ"
+    );
 }
