@@ -305,7 +305,17 @@ impl PhoneticSuggestion {
             return hit;
         }
 
-        let (pre, middle_raw, post) = split_word_punct(term);
+        let (pre, mut middle_raw, mut post) = split_word_punct(term);
+        // In LPS, trailing apostrophes (e.g. t'', s', n', r') are phonetic lock operators, not punctuation.
+        if self.config.phonetic_grammar == PhoneticGrammar::Lps
+            && !middle_raw.is_empty()
+            && post.starts_with('\'')
+        {
+            let quote_len = post.bytes().take_while(|&b| b == b'\'').count();
+            let combined_end = pre.len() + middle_raw.len() + quote_len;
+            middle_raw = &term[pre.len()..combined_end];
+            post = &post[quote_len..];
+        }
         let middle_norm = if middle_raw.contains('^') {
             normalize_chandra_latin(middle_raw)
         } else {
