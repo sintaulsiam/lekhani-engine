@@ -81,12 +81,20 @@ pub fn expand_stage1(tokens: &[Stage0Token]) -> Vec<Stage1Path> {
                     let mut p = path.clone();
                     p.units.push(PronunciationUnit::ZWJ);
                     p.has_chandrabindu.push(false);
+                    if tok.has_join {
+                        p.units.push(PronunciationUnit::HAL);
+                        p.has_chandrabindu.push(false);
+                    }
                     next_paths.push(p);
                 }
                 TokenKind::ZWNJ => {
                     let mut p = path.clone();
                     p.units.push(PronunciationUnit::ZWNJ);
                     p.has_chandrabindu.push(false);
+                    if tok.has_join {
+                        p.units.push(PronunciationUnit::HAL);
+                        p.has_chandrabindu.push(false);
+                    }
                     next_paths.push(p);
                 }
                 TokenKind::ExactChar(ch) => {

@@ -377,7 +377,14 @@ fn test_lps_section12_exact_invariants() {
 
     // Verify engine round-trip for each exact form
     let engine = LpsEngine::new();
-    for word in &["কলম", "বই", "ক্ষ", "সূর্য", "বাংলা"] {
+    for word in &[
+        "কলম",
+        "বই",
+        "ক্ষ",
+        "সূর্য",
+        "বাংলা",
+        "\u{09B0}\u{200D}\u{09CD}\u{09AF}\u{09BE}",
+    ] {
         let exact_code = exact(word);
         let cands = engine.convert_to_strings(&exact_code);
         assert_eq!(
