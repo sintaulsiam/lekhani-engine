@@ -511,4 +511,11 @@ fn test_lps_v2_compression_nasals_and_loanwords() {
             .contains(&"বিন্যাস".to_string()),
         "binyas should include বিন্যাস"
     );
+    assert!(
+        engine
+            .convert_to_strings("k`t")
+            .first()
+            .is_some_and(|s| s == "কত"),
+        "backtick split k`t should produce কত"
+    );
 }

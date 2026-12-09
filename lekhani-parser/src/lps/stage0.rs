@@ -265,9 +265,9 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
             continue;
         }
 
-        // 4. Split operator (-)
-        if b == b'-' {
-            if i + 1 < len && bytes[i + 1] == b'-' {
+        // 4. Split operator (- or backtick ` alias)
+        if b == b'-' || b == b'`' {
+            if b == b'-' && i + 1 < len && bytes[i + 1] == b'-' {
                 // -- yields literal hyphen
                 tokens.push(Stage0Token::new(TokenKind::Literal("-".to_string())));
                 i += 2;
