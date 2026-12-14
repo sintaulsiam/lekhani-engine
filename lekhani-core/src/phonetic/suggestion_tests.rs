@@ -1008,3 +1008,28 @@ fn test_regional_dialect_and_chat_suite() {
         );
     }
 }
+
+#[test]
+fn test_lps_trailing_operators_preserved() {
+    let mut sugg = PhoneticSuggestion::new();
+    let mut cfg = sugg.get_config();
+    cfg.phonetic_grammar = crate::PhoneticGrammar::Lps;
+    sugg.update_config(cfg);
+    let empty_memory = HashMap::new();
+
+    for (input, expected) in [
+        ("k+", "ক্"),
+        ("t+", "ত্"),
+        ("jhot'+", "ঝট্"),
+        ("r+k", "র্ক"),
+        ("iis'ot''", "ঈষৎ"),
+    ] {
+        let (cands, _) = sugg.suggest(input, true, true, &empty_memory);
+        assert_eq!(
+            cands.first().map(String::as_str),
+            Some(expected),
+            "LPS '{input}' should produce '{expected}', got {:?}",
+            cands
+        );
+    }
+}

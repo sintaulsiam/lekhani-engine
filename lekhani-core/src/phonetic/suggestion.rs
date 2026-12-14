@@ -292,13 +292,18 @@ impl PhoneticSuggestion {
                 term, include_english, use_dictionary, cfg_mask
             )
         } else {
+            let mut ctx_hash: u64 = 0xcbf29ce484222325;
+            for w in context {
+                for b in w.as_bytes() {
+                    ctx_hash ^= *b as u64;
+                    ctx_hash = ctx_hash.wrapping_mul(0x100000001b3);
+                }
+                ctx_hash ^= 0xff;
+                ctx_hash = ctx_hash.wrapping_mul(0x100000001b3);
+            }
             format!(
-                "{}:{}:{}:{}:{}",
-                term,
-                context.join(" "),
-                include_english,
-                use_dictionary,
-                cfg_mask
+                "{}:{:016x}:{}:{}:{}",
+                term, ctx_hash, include_english, use_dictionary, cfg_mask
             )
         };
         if let Some(hit) = self.try_fast_path(term, &cache_key, include_english, candidate_memory) {
@@ -306,15 +311,15 @@ impl PhoneticSuggestion {
         }
 
         let (pre, mut middle_raw, mut post) = split_word_punct(term);
-        // In LPS, trailing apostrophes (e.g. t'', s', n', r') are phonetic lock operators, not punctuation.
+        // In LPS, trailing apostrophes (t'', s', n', r') and '+' (k+, jhot'+) are phonetic operators, not punctuation.
         if self.config.phonetic_grammar == PhoneticGrammar::Lps
             && !middle_raw.is_empty()
-            && post.starts_with('\'')
+            && (post.starts_with('\'') || post.starts_with('+'))
         {
-            let quote_len = post.bytes().take_while(|&b| b == b'\'').count();
-            let combined_end = pre.len() + middle_raw.len() + quote_len;
+            let op_len = post.bytes().take_while(|&b| b == b'\'' || b == b'+').count();
+            let combined_end = pre.len() + middle_raw.len() + op_len;
             middle_raw = &term[pre.len()..combined_end];
-            post = &post[quote_len..];
+            post = &post[op_len..];
         }
         let middle_norm = if middle_raw.contains('^') {
             normalize_chandra_latin(middle_raw)
@@ -516,7 +521,7 @@ impl PhoneticSuggestion {
                         Some(&word_filter),
                         Some(&next_chars),
                     );
-                    if s2s_cands.is_empty() {
+                    if s2s_cands.is_empty() && middle.len() <= 7 {
                         s2s_cands = s2s.transliterate(middle, 1, scratch);
                     }
                     for (idx, cand) in s2s_cands.into_iter().enumerate() {
@@ -2632,15 +2637,14 @@ impl PhoneticSuggestion {
             && preferred_override.is_none()
             && !scored_candidates.is_empty();
 
-        let top_cand_vowel_prefix = if scored_candidates[0].0.starts_with('আ') {
-            Some('আ'.len_utf8())
-        } else if scored_candidates[0].0.starts_with('এ') {
-            Some('এ'.len_utf8())
-        } else {
-            None
-        };
-
         if is_a_ambiguous {
+            let top_cand_vowel_prefix = if scored_candidates[0].0.starts_with('আ') {
+                Some('আ'.len_utf8())
+            } else if scored_candidates[0].0.starts_with('এ') {
+                Some('এ'.len_utf8())
+            } else {
+                None
+            };
             if let Some(prefix_len) = top_cand_vowel_prefix {
                 let top_cand = scored_candidates[0].0.clone();
                 let tail = &top_cand[prefix_len..];
