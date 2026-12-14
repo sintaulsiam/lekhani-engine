@@ -161,6 +161,27 @@ pub fn expand_stage1(tokens: &[Stage0Token]) -> Vec<Stage1Path> {
     paths
 }
 
+#[inline]
+fn is_vowel_token(tok: &str) -> bool {
+    matches!(
+        tok,
+        "a" | "aa"
+            | "i"
+            | "ii"
+            | "ee"
+            | "u"
+            | "uu"
+            | "e"
+            | "o"
+            | "oo"
+            | "oi"
+            | "ou"
+            | "ai"
+            | "ri"
+            | "ae"
+    )
+}
+
 /// Resolves a single phonetic token into candidate pronunciation unit sequences and their rule costs.
 #[allow(clippy::too_many_arguments)]
 fn resolve_phonetic_token(
@@ -205,7 +226,7 @@ fn resolve_phonetic_token(
 
     // 1. VOWELS
     match tok {
-        "a" => {
+        "a" | "aa" => {
             branches.push((
                 vec![PronunciationUnit::Vowel {
                     independent: "আ",
@@ -214,6 +235,14 @@ fn resolve_phonetic_token(
                 }],
                 0,
             ));
+            // Word-initial single 'a' frequently represents অ (e.g. অসামাজিক, অবতার, অন্যত্র)
+            if tok == "a" && is_first && precedes_independent && lock_count == 0 {
+                branches.push((vec![PronunciationUnit::Literal("অ".to_string())], 1));
+            }
+            // Medial single 'a' after a consonant can represent inherent অ (e.g. চন্দ্র, গ্রন্থকে, ক্ষমতাধর)
+            if tok == "a" && !precedes_independent && !is_last && lock_count == 0 {
+                branches.push((vec![PronunciationUnit::INH], 3));
+            }
             return branches;
         }
         "i" => {
@@ -238,7 +267,7 @@ fn resolve_phonetic_token(
             }
             return branches;
         }
-        "ii" => {
+        "ii" | "ee" => {
             branches.push((
                 vec![PronunciationUnit::Vowel {
                     independent: "ঈ",
@@ -247,6 +276,16 @@ fn resolve_phonetic_token(
                 }],
                 0,
             ));
+            if tok == "ee" && lock_count == 0 {
+                branches.push((
+                    vec![PronunciationUnit::Vowel {
+                        independent: "ই",
+                        dependent: "ি",
+                        active_independent: precedes_independent,
+                    }],
+                    1,
+                ));
+            }
             return branches;
         }
         "u" => {
@@ -291,6 +330,25 @@ fn resolve_phonetic_token(
                 }],
                 0,
             ));
+            if lock_count == 0 {
+                // Natural 'oo' also represents ূ/ু (e.g. চুর, কূল, স্কুল, ভূমিকা)
+                branches.push((
+                    vec![PronunciationUnit::Vowel {
+                        independent: "ঊ",
+                        dependent: "ূ",
+                        active_independent: precedes_independent,
+                    }],
+                    1,
+                ));
+                branches.push((
+                    vec![PronunciationUnit::Vowel {
+                        independent: "উ",
+                        dependent: "ু",
+                        active_independent: precedes_independent,
+                    }],
+                    2,
+                ));
+            }
             return branches;
         }
         "ae" => {
@@ -364,8 +422,62 @@ fn resolve_phonetic_token(
             }
             return branches;
         }
-        "ou" => {
+        "ai" => {
             if lock_count == 1 {
+                branches.push((
+                    vec![PronunciationUnit::Vowel {
+                        independent: "ঐ",
+                        dependent: "ৈ",
+                        active_independent: precedes_independent,
+                    }],
+                    0,
+                ));
+            } else {
+                // Natural 'ai' branches into া + ই (e.g. bhai -> ভাই), া + য় (kothai -> কোথায়), and ঐ/ৈ
+                branches.push((
+                    vec![
+                        PronunciationUnit::Vowel {
+                            independent: "আ",
+                            dependent: "া",
+                            active_independent: precedes_independent,
+                        },
+                        PronunciationUnit::Vowel {
+                            independent: "ই",
+                            dependent: "ি",
+                            active_independent: true,
+                        },
+                    ],
+                    0,
+                ));
+                branches.push((
+                    vec![
+                        PronunciationUnit::Vowel {
+                            independent: "আ",
+                            dependent: "া",
+                            active_independent: precedes_independent,
+                        },
+                        PronunciationUnit::Consonant {
+                            primary: "য".to_string(),
+                            variants: vec!["য়".to_string(), "য".to_string()],
+                            active: "য়".to_string(),
+                            is_cluster_head: false,
+                        },
+                    ],
+                    1,
+                ));
+                branches.push((
+                    vec![PronunciationUnit::Vowel {
+                        independent: "ঐ",
+                        dependent: "ৈ",
+                        active_independent: precedes_independent,
+                    }],
+                    1,
+                ));
+            }
+            return branches;
+        }
+        "ou" => {
+            if lock_count == 1 || precedes_independent {
                 branches.push((
                     vec![PronunciationUnit::Vowel {
                         independent: "ঔ",
@@ -374,6 +486,19 @@ fn resolve_phonetic_token(
                     }],
                     0,
                 ));
+                if lock_count == 0 && precedes_independent {
+                    branches.push((
+                        vec![
+                            PronunciationUnit::Literal("ও".to_string()),
+                            PronunciationUnit::Vowel {
+                                independent: "উ",
+                                dependent: "ু",
+                                active_independent: true,
+                            },
+                        ],
+                        1,
+                    ));
+                }
             } else {
                 // Unlocked ou branches into ঔ/ৌ and o + u (producing bou -> বউ and বৌ)
                 branches.push((
@@ -568,24 +693,8 @@ fn resolve_phonetic_token(
                 // ng: ঙ before a vowel or velar stop (k, kh, g, gh), ং elsewhere
                 let is_velar_or_vowel = next_tok.is_some_and(|nt| {
                     if let TokenKind::Phonetic(ref p) = nt.kind {
-                        matches!(
-                            p.as_str(),
-                            "a" | "i"
-                                | "ii"
-                                | "u"
-                                | "uu"
-                                | "e"
-                                | "o"
-                                | "oo"
-                                | "oi"
-                                | "ou"
-                                | "ri"
-                                | "ae"
-                                | "k"
-                                | "kh"
-                                | "g"
-                                | "gh"
-                        )
+                        is_vowel_token(p.as_str())
+                            || matches!(p.as_str(), "k" | "kh" | "g" | "gh")
                     } else {
                         false
                     }
@@ -610,7 +719,7 @@ fn resolve_phonetic_token(
             }
         }
         "w" => {
-            // w word-initially or after vowel defaults to ও. After consonant defaults to ব-ফলা (sw -> স্ব)
+            // w word-initially or after vowel defaults to ও (plus ওয় intervocalically). After consonant defaults to ব-ফলা (sw -> স্ব)
             if is_prev_consonant {
                 ("্ব", "ব", &["্ব", "ও"][..])
             } else {
@@ -637,10 +746,7 @@ fn resolve_phonetic_token(
         && !is_prev_consonant
         && next_tok.is_some_and(|nt| {
             if let TokenKind::Phonetic(ref p) = nt.kind {
-                matches!(
-                    p.as_str(),
-                    "a" | "i" | "ii" | "u" | "uu" | "e" | "o" | "oo" | "oi" | "ou" | "ri" | "ae"
-                )
+                is_vowel_token(p.as_str())
             } else {
                 false
             }
@@ -697,8 +803,28 @@ fn resolve_phonetic_token(
         branches.push((vec![make_unit("ছ")], 1));
     }
 
+    if tok == "c" && lock_count == 0 {
+        let hard_c_ctx = is_last
+            || next_tok.is_some_and(|nt| {
+                matches!(
+                    &nt.kind,
+                    TokenKind::Phonetic(p)
+                        if matches!(
+                            p.as_str(),
+                            "a" | "aa" | "o" | "oo" | "u" | "uu" | "l" | "r" | "k" | "t"
+                        )
+                )
+            });
+        if hard_c_ctx {
+            branches.push((vec![make_unit("ক")], 1));
+        }
+    }
+
     if tok == "x" && lock_count == 0 {
-        branches.push((vec![make_unit("ক্স")], 1));
+        let after_front_vowel = _prev_tok.is_some_and(|pt| {
+            matches!(&pt.kind, TokenKind::Phonetic(p) if matches!(p.as_str(), "e" | "ee" | "a" | "aa" | "o"))
+        });
+        branches.push((vec![make_unit("ক্স")], if after_front_vowel { 0 } else { 1 }));
     }
 
     if tok == "q" && lock_count == 0 {
@@ -715,6 +841,35 @@ fn resolve_phonetic_token(
 
     if tok == "d" && lock_count == 0 && is_prev_consonant {
         branches.push((vec![make_unit("ড")], 1));
+    }
+
+    // Geminate dd -> দ্য (e.g. bidda -> বিদ্যা), ss -> শ্য / single স (e.g. অত্যাবশ্যক, পিকাসো)
+    if (tok == "d" || tok == "s")
+        && lock_count == 0
+        && _prev_tok.is_some_and(|pt| matches!(&pt.kind, TokenKind::Phonetic(p) if p == tok))
+    {
+        let ya_phola = PronunciationUnit::Consonant {
+            primary: "য".to_string(),
+            variants: vec!["্য".to_string(), "য".to_string()],
+            active: "্য".to_string(),
+            is_cluster_head: false,
+        };
+        branches.push((vec![ya_phola], 1));
+        if tok == "s" {
+            // Single স realization in loanword geminates (e.g. pikasso -> পিকাসো, class -> ক্লাস)
+            branches.push((vec![PronunciationUnit::INH], 1));
+        }
+    }
+
+    if tok == "w" && lock_count == 0 && !is_prev_consonant && !is_first {
+        let o_unit = PronunciationUnit::Literal("ও".to_string());
+        let y_unit = PronunciationUnit::Consonant {
+            primary: "য".to_string(),
+            variants: vec!["য়".to_string(), "য".to_string()],
+            active: "য়".to_string(),
+            is_cluster_head: false,
+        };
+        branches.push((vec![o_unit, y_unit], 1));
     }
 
     if tok == "n" && lock_count == 0 {

@@ -286,7 +286,12 @@ pub fn realize_candidates(paths: &[Stage1Path]) -> Vec<LpsCandidate> {
     let mut seen = std::collections::HashSet::new();
 
     for path in paths {
-        let cand = realize_path(path);
+        let mut cand = realize_path(path);
+        // Penalize spurious 'ো' insertion inside identical adjacent consonants (e.g. লোল for ল্ল)
+        let chars: Vec<char> = cand.text.chars().collect();
+        if chars.windows(3).any(|w| w[1] == 'ো' && w[0] == w[2]) {
+            cand.rule_cost += 2;
+        }
         if !cand.text.is_empty() && seen.insert(cand.text.clone()) {
             candidates.push(cand);
         }
