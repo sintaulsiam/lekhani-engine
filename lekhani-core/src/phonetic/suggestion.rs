@@ -125,6 +125,10 @@ pub struct PhoneticSuggestion {
     pub last_lps_chips: Vec<lekhani_parser::lps::LpsLetterChip>,
     /// Prevents recursion during internal calls from compound splitter or reranker
     pub is_reranking: bool,
+    /// Cached FNV-1a hash of the context used for `last_neural_predictions`
+    last_neural_ctx_hash: u64,
+    /// Cached GRU neural predictions for `last_neural_ctx_hash` (avoids re-running GRU on every keystroke of a word)
+    last_neural_predictions: Vec<lekhani_neural::NeuralCandidate>,
 }
 
 fn probe_neural_predictor() -> Option<Arc<lekhani_neural::NeuralContextPredictor>> {
@@ -286,13 +290,14 @@ impl PhoneticSuggestion {
             | ((self.config.strict_avro_mode as u32) << 5)
             | (((self.config.phonetic_grammar as u32) & 0x3) << 6);
 
+        let mut ctx_hash: u64 = 0;
         let cache_key = if context.is_empty() {
             format!(
                 "{}:{}:{}:{}",
                 term, include_english, use_dictionary, cfg_mask
             )
         } else {
-            let mut ctx_hash: u64 = 0xcbf29ce484222325;
+            ctx_hash = 0xcbf29ce484222325;
             for w in context {
                 for b in w.as_bytes() {
                     ctx_hash ^= *b as u64;
@@ -500,6 +505,7 @@ impl PhoneticSuggestion {
                 .any(|c| self.database.is_exact_dictionary_word(&c.text))
             && middle.len() >= 4
             && middle.len() <= 10
+            && self.database.trie.find_prefix_entries(&phonetic, 1).is_empty()
         {
             if let Some(ref s2s) = self.seq2seq {
                 if let Some(ref mut scratch) = self.seq2seq_scratch {
@@ -1846,19 +1852,22 @@ impl PhoneticSuggestion {
                 || preferred_loanword.is_some()
                 || PhoneticDatabase::get_bilingual_loanword(middle).is_some()
                 || self.database.get_autocorrect_raw(middle).is_some();
-            let segmented =
-                super::segmenter::segment_concatenated_token(middle, &self.database, |s| {
-                    self.convert_phonetic(s)
-                });
-            for seg in segmented {
-                let boost = if has_exact_single_word { 2000 } else { 6000 };
-                add_cand(
-                    seg.text,
-                    CandidateSource::SegmentedLattice,
-                    boost + (seg.score.min(2000)),
-                    &mut raw_candidates,
-                    &mut seen,
-                );
+            if !has_exact_single_word
+                && self.database.trie.find_prefix_entries(&phonetic, 1).is_empty()
+            {
+                let segmented =
+                    super::segmenter::segment_concatenated_token(middle, &self.database, |s| {
+                        self.convert_phonetic(s)
+                    });
+                for seg in segmented {
+                    add_cand(
+                        seg.text,
+                        CandidateSource::SegmentedLattice,
+                        6000 + (seg.score.min(2000)),
+                        &mut raw_candidates,
+                        &mut seen,
+                    );
+                }
             }
         }
 
@@ -2159,16 +2168,20 @@ impl PhoneticSuggestion {
             0.0
         };
 
-        // Predict semantic candidates once for the given context using neural model
-        let neural_predictions = if let Some(ref np) = self.neural_predictor {
+        // Predict semantic candidates once per context using neural model (cached across keystrokes of a word)
+        let neural_predictions: &[lekhani_neural::NeuralCandidate] = if let Some(ref np) = self.neural_predictor {
             if !context.is_empty() && self.config.ai_profile == AiProfile::Balanced {
-                let joined = context.join(" ");
-                np.predict_candidates(&joined, 16)
+                if self.last_neural_ctx_hash != ctx_hash {
+                    let joined = context.join(" ");
+                    self.last_neural_predictions = np.predict_candidates(&joined, 16);
+                    self.last_neural_ctx_hash = ctx_hash;
+                }
+                &self.last_neural_predictions
             } else {
-                Vec::new()
+                &[]
             }
         } else {
-            Vec::new()
+            &[]
         };
         // ─────────────────────────────────────────────────────────────────────
 

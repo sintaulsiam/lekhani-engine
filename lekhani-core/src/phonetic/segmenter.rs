@@ -54,13 +54,21 @@ pub fn segment_concatenated_token(
             return None;
         }
 
-        // 1. Check autocorrect / Banglish shorthand
+        // 1. Check autocorrect / Banglish shorthand / phonetic overrides
         if let Some(ac) = database.get_autocorrect_raw(part) {
             if is_isolated_consonant(&ac) {
                 return None;
             }
             let freq = database.get_frequency(&ac).max(1500);
             return Some((ac, freq));
+        }
+        if let Some(ov) = database.lookup_override(part) {
+            if let Some((w, _)) = ov.first() {
+                if !is_isolated_consonant(w) {
+                    let freq = database.get_frequency(w).max(1500);
+                    return Some((w.to_string(), freq));
+                }
+            }
         }
 
         // 2. Direct phonetic transliteration
@@ -71,6 +79,18 @@ pub fn segment_concatenated_token(
             }
             let freq = database.get_frequency(&conv);
             return Some((conv, freq));
+        }
+
+        // 3. O(1) phonetic skeleton fallback (e.g. "ase" -> "আছে")
+        if part.len() >= 3 && !conv.is_empty() {
+            for skel_w in database.lookup_skeleton(part).iter().take(2) {
+                if !is_isolated_consonant(skel_w)
+                    && super::ranking::grapheme_edit_distance(&conv, skel_w) <= 1
+                {
+                    let freq = database.get_frequency(skel_w);
+                    return Some((skel_w.clone(), freq));
+                }
+            }
         }
 
         None

@@ -40,6 +40,8 @@ impl PhoneticSuggestion {
             last_computed_candidates: Vec::new(),
             last_lps_chips: Vec::new(),
             is_reranking: false,
+            last_neural_ctx_hash: 0,
+            last_neural_predictions: Vec::new(),
         };
         // Lazy-probe seq2seq after struct is built (avoids startup cost if model absent)
         if let Some((s2s, scratch)) = probe_seq2seq() {
@@ -148,6 +150,8 @@ impl PhoneticSuggestion {
             last_computed_candidates: Vec::new(),
             last_lps_chips: Vec::new(),
             is_reranking: false,
+            last_neural_ctx_hash: 0,
+            last_neural_predictions: Vec::new(),
         };
         if let Some((s2s, scratch)) = probe_seq2seq() {
             sugg.seq2seq = Some(s2s);
