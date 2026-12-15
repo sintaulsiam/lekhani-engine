@@ -140,9 +140,13 @@ impl PhoneticMethod {
                 (&self.last_committed_word, self.last_commit_time)
             {
                 if commit_time.elapsed().as_secs_f32() <= 2.0 {
-                    let prev = self.last_committed_prev_word.clone();
-                    if let Ok(mut l) = self.suggestion_engine.database.learner.write() {
-                        l.penalize_mistake(prev.as_deref(), committed);
+                    let is_classic = self.suggestion_engine.config.strict_avro_mode
+                        || self.suggestion_engine.config.ai_profile == AiProfile::Off;
+                    if !is_classic {
+                        let prev = self.last_committed_prev_word.clone();
+                        if let Ok(mut l) = self.suggestion_engine.database.learner.write() {
+                            l.penalize_mistake(prev.as_deref(), committed);
+                        }
                     }
                     self.last_committed_word = None;
                     self.last_committed_prev_word = None;

@@ -1033,3 +1033,38 @@ fn test_lps_trailing_operators_preserved() {
         );
     }
 }
+
+#[test]
+fn test_lps_ortho_inflected_and_chips() {
+    let mut sugg = PhoneticSuggestion::new();
+    let mut cfg = sugg.get_config();
+    cfg.phonetic_grammar = crate::PhoneticGrammar::Lps;
+    sugg.update_config(cfg);
+    let empty_memory = HashMap::new();
+
+    for (input, expected) in [
+        ("bapar", "ব্যাপার"),
+        ("korom", "কর্ম"),
+        ("koromta", "কর্মটা"),
+    ] {
+        let (cands, _) = sugg.suggest(input, true, true, &empty_memory);
+        assert!(
+            cands.iter().any(|c| c == expected),
+            "Expected '{expected}' for '{input}' in LPS, got {:?}",
+            cands
+        );
+    }
+
+    let (zomo_cands, _) = sugg.suggest("zomo", true, true, &empty_memory);
+    assert!(
+        zomo_cands.iter().any(|c| c == "জমো"),
+        "Expected 'জমো' o-kar fallback for 'zomo', got {:?}",
+        zomo_cands
+    );
+    assert!(
+        sugg.last_lps_chips()
+            .iter()
+            .any(|c| c.siblings.iter().any(|s| s == "মো")),
+        "Expected 'মো' chip in last_lps_chips"
+    );
+}

@@ -564,6 +564,10 @@ impl PhoneticSuggestion {
         // 3a-2. LPS Grammar Engine (Lekhani Phonetic Standard v1.0)
         if self.config.phonetic_grammar == PhoneticGrammar::Lps && !is_code {
             let (lps_cands, _) = lekhani_parser::lps::LpsEngine::new().parse(middle);
+            let is_classic =
+                self.config.strict_avro_mode || self.config.ai_profile == AiProfile::Off;
+            let lps_texts: Vec<String> = lps_cands.iter().map(|c| c.text.clone()).collect();
+            let lps_top = lps_texts.first().cloned().unwrap_or_default();
             for (idx, cand) in lps_cands.into_iter().enumerate() {
                 if self.last_lps_chips.is_empty() && !cand.chips.is_empty() {
                     self.last_lps_chips = cand.chips.clone();
@@ -576,6 +580,18 @@ impl PhoneticSuggestion {
                     &mut raw_candidates,
                     &mut seen,
                 );
+            }
+            if !lps_top.is_empty() {
+                for (text, src, boost) in collect_lps_ortho_and_inflected_hits(
+                    middle,
+                    &lps_top,
+                    &lps_texts,
+                    &self.database,
+                    is_classic,
+                ) {
+                    add_cand(text, src, boost, &mut raw_candidates, &mut seen);
+                }
+                enrich_lps_chips(middle, &lps_top, &mut self.last_lps_chips);
             }
         }
 
@@ -2454,6 +2470,7 @@ impl PhoneticSuggestion {
         let should_lock_direct = !is_tech_collocation
             && (has_explicit_intent
                 || self.config.strict_avro_mode
+                || self.config.ai_profile == AiProfile::Off
                 || (is_explicit_geminate
                     && scored_candidates
                         .first()
@@ -3038,6 +3055,226 @@ impl PhoneticSuggestion {
 
 #[path = "suggestion_helpers.rs"]
 mod helpers;
+
+fn is_bengali_consonant_char(ch: char) -> bool {
+    ('\u{0995}'..='\u{09B9}').contains(&ch)
+        || ('\u{09DC}'..='\u{09DF}').contains(&ch)
+        || ch == '\u{09CE}'
+}
+
+fn collect_lps_ortho_and_inflected_hits(
+    middle: &str,
+    lps_top: &str,
+    lps_texts: &[String],
+    database: &PhoneticDatabase,
+    is_classic: bool,
+) -> Vec<(String, CandidateSource, i32)> {
+    let mut out = Vec::with_capacity(6);
+    if lps_top.is_empty() || lps_top.is_ascii() {
+        return out;
+    }
+    let hit_source = if is_classic {
+        CandidateSource::LpsLattice
+    } else {
+        CandidateSource::PhoneticOverride
+    };
+    let hit_boost = if is_classic { 4600 } else { 12000 };
+
+    let mut push_if_dict = |probe: String| {
+        if (database.is_exact_dictionary_word(&probe) || database.trie.contains_exact(&probe))
+            && probe != lps_top
+            && !out.iter().any(|(w, _, _)| w == &probe)
+        {
+            out.push((probe, hit_source, hit_boost));
+        }
+    };
+
+    if lps_top.contains('খ') {
+        push_if_dict(lps_top.replacen('খ', "ক্ষ", 1));
+    }
+    if lps_top.contains("ক্ষ") {
+        push_if_dict(lps_top.replacen("ক্ষ", "খ", 1));
+    }
+
+    let chars: Vec<char> = lps_top.chars().collect();
+    for (idx, &ch) in chars.iter().enumerate() {
+        if is_bengali_consonant_char(ch)
+            && idx + 1 < chars.len()
+            && (matches!(chars[idx + 1], 'া' | 'ে') || is_bengali_consonant_char(chars[idx + 1]))
+        {
+            let mut probe = Vec::with_capacity(chars.len() + 2);
+            probe.extend_from_slice(&chars[..=idx]);
+            probe.push('্');
+            probe.push('য');
+            probe.extend_from_slice(&chars[idx + 1..]);
+            push_if_dict(probe.iter().collect());
+            if chars[idx + 1] == 'া' {
+                let mut probe_drop_aa = Vec::with_capacity(chars.len() + 1);
+                probe_drop_aa.extend_from_slice(&chars[..=idx]);
+                probe_drop_aa.push('্');
+                probe_drop_aa.push('য');
+                probe_drop_aa.extend_from_slice(&chars[idx + 2..]);
+                push_if_dict(probe_drop_aa.iter().collect());
+            }
+        }
+        if ch == 'র' && idx + 1 < chars.len() && is_bengali_consonant_char(chars[idx + 1]) {
+            let mut probe = Vec::with_capacity(chars.len() + 1);
+            probe.extend_from_slice(&chars[..=idx]);
+            probe.push('্');
+            probe.extend_from_slice(&chars[idx + 1..]);
+            push_if_dict(probe.iter().collect());
+        }
+        // Probe Ref -> R-phola metathesis (e.g. পরথম/পর্থম -> প্রথম).
+        if idx > 0
+            && is_bengali_consonant_char(chars[idx - 1])
+            && ch == 'র'
+            && chars.get(idx + 1) == Some(&'্')
+        {
+            let mut probe = Vec::with_capacity(chars.len());
+            probe.extend_from_slice(&chars[..idx]);
+            probe.push('্');
+            probe.push('র');
+            probe.extend_from_slice(&chars[idx + 2..]);
+            push_if_dict(probe.iter().collect());
+        }
+        if is_bengali_consonant_char(ch)
+            && ch != 'র'
+            && idx + 1 < chars.len()
+            && chars[idx + 1] == 'র'
+        {
+            let mut probe = Vec::with_capacity(chars.len() + 1);
+            probe.extend_from_slice(&chars[..=idx]);
+            probe.push('্');
+            probe.extend_from_slice(&chars[idx + 1..]);
+            push_if_dict(probe.iter().collect());
+        }
+    }
+
+    // Inflected stem recovery when lps_top is not itself an exact dictionary word
+    if !(database.is_exact_dictionary_word(lps_top) || database.trie.contains_exact(lps_top)) {
+        const SUFFIXES: &[&str] = &[
+            "গুলো", "গুলা", "দের", "টার", "টির", "টায়", "টিতে", "তে", "কে", "ের", "টা", "টি", "রা", "য়", "ে",
+        ];
+        for base in lps_texts.iter().take(4) {
+            for &suf in SUFFIXES {
+                if let Some(stem) = base.strip_suffix(suf) {
+                if stem.chars().count() < 3 {
+                    continue;
+                }
+                let stem_chars: Vec<char> = stem.chars().collect();
+                let mut check_stem = |probe_stem: String| {
+                    if database.is_exact_dictionary_word(&probe_stem)
+                        || database.trie.contains_exact(&probe_stem)
+                    {
+                        let inflected = format!("{probe_stem}{suf}");
+                        if !out.iter().any(|(w, _, _)| w == &inflected) {
+                            out.push((inflected, hit_source, hit_boost - 100));
+                        }
+                    }
+                };
+                if stem.contains('খ') {
+                    check_stem(stem.replacen('খ', "ক্ষ", 1));
+                }
+                for (idx, &ch) in stem_chars.iter().enumerate() {
+                    if is_bengali_consonant_char(ch)
+                        && idx + 1 < stem_chars.len()
+                        && (matches!(stem_chars[idx + 1], 'া' | 'ে')
+                            || is_bengali_consonant_char(stem_chars[idx + 1]))
+                    {
+                        let mut probe = Vec::with_capacity(stem_chars.len() + 2);
+                        probe.extend_from_slice(&stem_chars[..=idx]);
+                        probe.push('্');
+                        probe.push('য');
+                        probe.extend_from_slice(&stem_chars[idx + 1..]);
+                        check_stem(probe.iter().collect());
+                    }
+                    if ch == 'র'
+                        && idx + 1 < stem_chars.len()
+                        && is_bengali_consonant_char(stem_chars[idx + 1])
+                    {
+                        let mut probe = Vec::with_capacity(stem_chars.len() + 1);
+                        probe.extend_from_slice(&stem_chars[..=idx]);
+                        probe.push('্');
+                        probe.extend_from_slice(&stem_chars[idx + 1..]);
+                        check_stem(probe.iter().collect());
+                    }
+                }
+                if !out.is_empty() {
+                    break;
+                }
+            }
+        }
+        if !out.is_empty() {
+            break;
+        }
+    }
+    }
+
+    // Preserve o = অ at Slot 0 while offering ো-kar fallback in Slots 1..5
+    if middle.bytes().any(|b| b == b'o' || b == b'O') {
+        if middle.ends_with('o') || middle.ends_with('O') {
+            if let Some(&last) = chars.last() {
+                if is_bengali_consonant_char(last) {
+                    let okar = format!("{lps_top}ো");
+                    if !out.iter().any(|(w, _, _)| w == &okar) {
+                        out.push((okar, CandidateSource::LpsLattice, 4400));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn enrich_lps_chips(
+    middle: &str,
+    lps_top: &str,
+    chips: &mut Vec<lekhani_parser::lps::LpsLetterChip>,
+) {
+    if lps_top.is_empty() || lps_top.is_ascii() {
+        return;
+    }
+    let has_latin_o = middle.bytes().any(|b| b == b'o' || b == b'O');
+    let base_chars: Vec<char> = lps_top.chars().collect();
+    for (idx, &ch) in base_chars.iter().enumerate() {
+        let next_ch = base_chars.get(idx + 1).copied();
+        let next_bare = !matches!(
+            next_ch,
+            Some('া' | 'ি' | 'ী' | 'ু' | 'ূ' | 'ৃ' | 'ে' | 'ৈ' | 'ো' | 'ৌ' | '্')
+        );
+        let is_cons = is_bengali_consonant_char(ch);
+        let mut alts: Vec<String> = Vec::new();
+        if ch == 'ং' {
+            alts.push("ঙ".to_string());
+        } else if ch == 'ঙ' {
+            alts.push("ং".to_string());
+        }
+        if has_latin_o && is_cons && next_bare {
+            alts.push(format!("{ch}ো"));
+        }
+        if is_cons && matches!(next_ch, Some('া' | 'ে')) {
+            alts.push(format!("{ch}্য"));
+        }
+        if alts.is_empty() {
+            continue;
+        }
+        if let Some(existing) = chips.iter_mut().find(|c| c.char_index == idx) {
+            for a in alts {
+                if !existing.siblings.contains(&a) {
+                    existing.siblings.push(a);
+                }
+            }
+        } else {
+            let mut sibs = vec![ch.to_string()];
+            sibs.extend(alts);
+            chips.push(lekhani_parser::lps::LpsLetterChip {
+                char_index: idx,
+                active: ch.to_string(),
+                siblings: sibs,
+            });
+        }
+    }
+}
 
 #[cfg(test)]
 #[path = "suggestion_tests.rs"]
