@@ -220,9 +220,97 @@ impl InputSession {
 
     pub fn get_auxiliary_text(&self) -> String {
         match self.active_layout_type {
-            ActiveLayoutType::Phonetic => self.phonetic.get_buffer().to_string(),
+            ActiveLayoutType::Phonetic => {
+                let buf = self.phonetic.get_buffer();
+                if self.phonetic.suggestion_engine.config.phonetic_grammar
+                    == crate::PhoneticGrammar::Lps
+                {
+                    if let Some(chip) = self
+                        .phonetic
+                        .suggestion_engine
+                        .last_lps_chips()
+                        .iter()
+                        .rev()
+                        .find(|c| c.siblings.iter().any(|s| s != &c.active))
+                    {
+                        let alts: Vec<&str> = chip
+                            .siblings
+                            .iter()
+                            .filter(|s| s.as_str() != chip.active)
+                            .take(2)
+                            .map(String::as_str)
+                            .collect();
+                        if !alts.is_empty() {
+                            let mut hint = String::with_capacity(buf.len() + 32);
+                            hint.push_str(buf);
+                            hint.push_str("  [");
+                            for (i, alt) in alts.iter().enumerate() {
+                                if i > 0 {
+                                    hint.push_str("  ");
+                                }
+                                hint.push_str(&format!("Alt+{}: {}", i + 1, alt));
+                            }
+                            hint.push(']');
+                            return hint;
+                        }
+                    }
+                }
+                buf.to_string()
+            }
             ActiveLayoutType::Fixed => String::new(),
         }
+    }
+
+    /// Applies the `alt_idx`-th alternative (0 = Alt+1, 1 = Alt+2) of the active LPS letter chip.
+    pub fn apply_lps_chip(&mut self, alt_idx: usize) -> bool {
+        if self.active_layout_type != ActiveLayoutType::Phonetic
+            || self.phonetic.suggestion_engine.config.phonetic_grammar
+                != crate::PhoneticGrammar::Lps
+        {
+            return false;
+        }
+        let chip = match self
+            .phonetic
+            .suggestion_engine
+            .last_lps_chips()
+            .iter()
+            .rev()
+            .find(|c| c.siblings.iter().any(|s| s != &c.active))
+            .cloned()
+        {
+            Some(c) => c,
+            None => return false,
+        };
+        let replacement = match chip
+            .siblings
+            .iter()
+            .filter(|s| s.as_str() != chip.active)
+            .nth(alt_idx)
+        {
+            Some(r) => r.clone(),
+            None => return false,
+        };
+        let base = match self.phonetic.current_candidates.first().cloned() {
+            Some(b) => b,
+            None => return false,
+        };
+        let chars: Vec<char> = base.chars().collect();
+        if chip.char_index >= chars.len() {
+            return false;
+        }
+        let mut updated = String::with_capacity(base.len() + replacement.len());
+        for (i, ch) in chars.iter().enumerate() {
+            if i == chip.char_index {
+                updated.push_str(&replacement);
+            } else {
+                updated.push(*ch);
+            }
+        }
+        let updated = crate::chars::canonicalize(&updated);
+        self.phonetic.current_candidates.retain(|c| c != &updated);
+        self.phonetic.current_candidates.insert(0, updated);
+        self.phonetic.selected_index = 0;
+        true
     }
 
     pub fn get_candidates(&self) -> &[String] {
