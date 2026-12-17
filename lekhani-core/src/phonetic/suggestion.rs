@@ -321,7 +321,10 @@ impl PhoneticSuggestion {
             && !middle_raw.is_empty()
             && (post.starts_with('\'') || post.starts_with('+'))
         {
-            let op_len = post.bytes().take_while(|&b| b == b'\'' || b == b'+').count();
+            let op_len = post
+                .bytes()
+                .take_while(|&b| b == b'\'' || b == b'+')
+                .count();
             let combined_end = pre.len() + middle_raw.len() + op_len;
             middle_raw = &term[pre.len()..combined_end];
             post = &post[op_len..];
@@ -505,7 +508,11 @@ impl PhoneticSuggestion {
                 .any(|c| self.database.is_exact_dictionary_word(&c.text))
             && middle.len() >= 4
             && middle.len() <= 10
-            && self.database.trie.find_prefix_entries(&phonetic, 1).is_empty()
+            && self
+                .database
+                .trie
+                .find_prefix_entries(&phonetic, 1)
+                .is_empty()
         {
             if let Some(ref s2s) = self.seq2seq {
                 if let Some(ref mut scratch) = self.seq2seq_scratch {
@@ -1869,7 +1876,11 @@ impl PhoneticSuggestion {
                 || PhoneticDatabase::get_bilingual_loanword(middle).is_some()
                 || self.database.get_autocorrect_raw(middle).is_some();
             if !has_exact_single_word
-                && self.database.trie.find_prefix_entries(&phonetic, 1).is_empty()
+                && self
+                    .database
+                    .trie
+                    .find_prefix_entries(&phonetic, 1)
+                    .is_empty()
             {
                 let segmented =
                     super::segmenter::segment_concatenated_token(middle, &self.database, |s| {
@@ -2185,20 +2196,21 @@ impl PhoneticSuggestion {
         };
 
         // Predict semantic candidates once per context using neural model (cached across keystrokes of a word)
-        let neural_predictions: &[lekhani_neural::NeuralCandidate] = if let Some(ref np) = self.neural_predictor {
-            if !context.is_empty() && self.config.ai_profile == AiProfile::Balanced {
-                if self.last_neural_ctx_hash != ctx_hash {
-                    let joined = context.join(" ");
-                    self.last_neural_predictions = np.predict_candidates(&joined, 16);
-                    self.last_neural_ctx_hash = ctx_hash;
+        let neural_predictions: &[lekhani_neural::NeuralCandidate] =
+            if let Some(ref np) = self.neural_predictor {
+                if !context.is_empty() && self.config.ai_profile == AiProfile::Balanced {
+                    if self.last_neural_ctx_hash != ctx_hash {
+                        let joined = context.join(" ");
+                        self.last_neural_predictions = np.predict_candidates(&joined, 16);
+                        self.last_neural_ctx_hash = ctx_hash;
+                    }
+                    &self.last_neural_predictions
+                } else {
+                    &[]
                 }
-                &self.last_neural_predictions
             } else {
                 &[]
-            }
-        } else {
-            &[]
-        };
+            };
         // ─────────────────────────────────────────────────────────────────────
 
         let candidate_ctx = CandidateContext {
@@ -3153,61 +3165,75 @@ fn collect_lps_ortho_and_inflected_hits(
     // Inflected stem recovery when lps_top is not itself an exact dictionary word
     if !(database.is_exact_dictionary_word(lps_top) || database.trie.contains_exact(lps_top)) {
         const SUFFIXES: &[&str] = &[
-            "গুলো", "গুলা", "দের", "টার", "টির", "টায়", "টিতে", "তে", "কে", "ের", "টা", "টি", "রা", "য়", "ে",
+            "গুলো",
+            "গুলা",
+            "দের",
+            "টার",
+            "টির",
+            "টায়",
+            "টিতে",
+            "তে",
+            "কে",
+            "ের",
+            "টা",
+            "টি",
+            "রা",
+            "য়",
+            "ে",
         ];
         for base in lps_texts.iter().take(4) {
             for &suf in SUFFIXES {
                 if let Some(stem) = base.strip_suffix(suf) {
-                if stem.chars().count() < 3 {
-                    continue;
-                }
-                let stem_chars: Vec<char> = stem.chars().collect();
-                let mut check_stem = |probe_stem: String| {
-                    if database.is_exact_dictionary_word(&probe_stem)
-                        || database.trie.contains_exact(&probe_stem)
-                    {
-                        let inflected = format!("{probe_stem}{suf}");
-                        if !out.iter().any(|(w, _, _)| w == &inflected) {
-                            out.push((inflected, hit_source, hit_boost - 100));
+                    if stem.chars().count() < 3 {
+                        continue;
+                    }
+                    let stem_chars: Vec<char> = stem.chars().collect();
+                    let mut check_stem = |probe_stem: String| {
+                        if database.is_exact_dictionary_word(&probe_stem)
+                            || database.trie.contains_exact(&probe_stem)
+                        {
+                            let inflected = format!("{probe_stem}{suf}");
+                            if !out.iter().any(|(w, _, _)| w == &inflected) {
+                                out.push((inflected, hit_source, hit_boost - 100));
+                            }
+                        }
+                    };
+                    if stem.contains('খ') {
+                        check_stem(stem.replacen('খ', "ক্ষ", 1));
+                    }
+                    for (idx, &ch) in stem_chars.iter().enumerate() {
+                        if is_bengali_consonant_char(ch)
+                            && idx + 1 < stem_chars.len()
+                            && (matches!(stem_chars[idx + 1], 'া' | 'ে')
+                                || is_bengali_consonant_char(stem_chars[idx + 1]))
+                        {
+                            let mut probe = Vec::with_capacity(stem_chars.len() + 2);
+                            probe.extend_from_slice(&stem_chars[..=idx]);
+                            probe.push('্');
+                            probe.push('য');
+                            probe.extend_from_slice(&stem_chars[idx + 1..]);
+                            check_stem(probe.iter().collect());
+                        }
+                        if ch == 'র'
+                            && idx + 1 < stem_chars.len()
+                            && is_bengali_consonant_char(stem_chars[idx + 1])
+                        {
+                            let mut probe = Vec::with_capacity(stem_chars.len() + 1);
+                            probe.extend_from_slice(&stem_chars[..=idx]);
+                            probe.push('্');
+                            probe.extend_from_slice(&stem_chars[idx + 1..]);
+                            check_stem(probe.iter().collect());
                         }
                     }
-                };
-                if stem.contains('খ') {
-                    check_stem(stem.replacen('খ', "ক্ষ", 1));
-                }
-                for (idx, &ch) in stem_chars.iter().enumerate() {
-                    if is_bengali_consonant_char(ch)
-                        && idx + 1 < stem_chars.len()
-                        && (matches!(stem_chars[idx + 1], 'া' | 'ে')
-                            || is_bengali_consonant_char(stem_chars[idx + 1]))
-                    {
-                        let mut probe = Vec::with_capacity(stem_chars.len() + 2);
-                        probe.extend_from_slice(&stem_chars[..=idx]);
-                        probe.push('্');
-                        probe.push('য');
-                        probe.extend_from_slice(&stem_chars[idx + 1..]);
-                        check_stem(probe.iter().collect());
+                    if !out.is_empty() {
+                        break;
                     }
-                    if ch == 'র'
-                        && idx + 1 < stem_chars.len()
-                        && is_bengali_consonant_char(stem_chars[idx + 1])
-                    {
-                        let mut probe = Vec::with_capacity(stem_chars.len() + 1);
-                        probe.extend_from_slice(&stem_chars[..=idx]);
-                        probe.push('্');
-                        probe.extend_from_slice(&stem_chars[idx + 1..]);
-                        check_stem(probe.iter().collect());
-                    }
-                }
-                if !out.is_empty() {
-                    break;
                 }
             }
+            if !out.is_empty() {
+                break;
+            }
         }
-        if !out.is_empty() {
-            break;
-        }
-    }
     }
 
     // Preserve o = অ at Slot 0 while offering ো-kar fallback in Slots 1..5

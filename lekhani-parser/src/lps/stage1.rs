@@ -693,8 +693,7 @@ fn resolve_phonetic_token(
                 // ng: ঙ before a vowel or velar stop (k, kh, g, gh), ং elsewhere
                 let is_velar_or_vowel = next_tok.is_some_and(|nt| {
                     if let TokenKind::Phonetic(ref p) = nt.kind {
-                        is_vowel_token(p.as_str())
-                            || matches!(p.as_str(), "k" | "kh" | "g" | "gh")
+                        is_vowel_token(p.as_str()) || matches!(p.as_str(), "k" | "kh" | "g" | "gh")
                     } else {
                         false
                     }

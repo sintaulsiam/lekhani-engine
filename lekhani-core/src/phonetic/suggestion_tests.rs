@@ -1042,11 +1042,8 @@ fn test_lps_ortho_inflected_and_chips() {
     sugg.update_config(cfg);
     let empty_memory = HashMap::new();
 
-    for (input, expected) in [
-        ("bapar", "ব্যাপার"),
-        ("korom", "কর্ম"),
-        ("koromta", "কর্মটা"),
-    ] {
+    for (input, expected) in [("bapar", "ব্যাপার"), ("korom", "কর্ম"), ("koromta", "কর্মটা")]
+    {
         let (cands, _) = sugg.suggest(input, true, true, &empty_memory);
         assert!(
             cands.iter().any(|c| c == expected),
