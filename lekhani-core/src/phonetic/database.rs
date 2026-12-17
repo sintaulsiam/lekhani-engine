@@ -600,11 +600,10 @@ pub const BANGLISH_SHORTHAND: &[(&str, &str)] = &[
     ("korba", "করবা"),
 ];
 
-const EMBEDDED_AUTOCORRECT_JSON: &[u8] =
-    include_bytes!("../../../data/dictionaries/autocorrect.json");
-const EMBEDDED_SUFFIX_JSON: &[u8] = include_bytes!("../../../data/dictionaries/suffix.json");
+const EMBEDDED_AUTOCORRECT_JSON: &[u8] = include_bytes!("../../data/dictionaries/autocorrect.json");
+const EMBEDDED_SUFFIX_JSON: &[u8] = include_bytes!("../../data/dictionaries/suffix.json");
 const EMBEDDED_OVERRIDES_BIN: &[u8] =
-    include_bytes!("../../../data/dictionaries/phonetic_overrides.bin");
+    include_bytes!("../../data/dictionaries/phonetic_overrides.bin");
 
 pub fn parse_binary_overrides(bytes: &[u8]) -> Option<PhoneticOverrideMap> {
     if bytes.len() < 12 || &bytes[0..4] != b"POVR" {
