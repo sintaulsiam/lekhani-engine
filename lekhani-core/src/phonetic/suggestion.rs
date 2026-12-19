@@ -3237,16 +3237,12 @@ fn collect_lps_ortho_and_inflected_hits(
     }
 
     // Preserve o = অ at Slot 0 while offering ো-kar fallback in Slots 1..5
-    if middle.bytes().any(|b| b == b'o' || b == b'O') {
-        if middle.ends_with('o') || middle.ends_with('O') {
-            if let Some(&last) = chars.last() {
-                if is_bengali_consonant_char(last) {
-                    let okar = format!("{lps_top}ো");
-                    if !out.iter().any(|(w, _, _)| w == &okar) {
-                        out.push((okar, CandidateSource::LpsLattice, 4400));
-                    }
-                }
-            }
+    if (middle.ends_with('o') || middle.ends_with('O'))
+        && chars.last().is_some_and(|&last| is_bengali_consonant_char(last))
+    {
+        let okar = format!("{lps_top}ো");
+        if !out.iter().any(|(w, _, _)| w == &okar) {
+            out.push((okar, CandidateSource::LpsLattice, 4400));
         }
     }
     out

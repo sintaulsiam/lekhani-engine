@@ -916,8 +916,9 @@ impl PhoneticDatabase {
             .unwrap_or(&[])
     }
 
-    /// Rebuild the phonetic skeleton reverse index from the current `trie`.
+    /// Rebuild the phonetic skeleton reverse index from the current `trie` (top 4 per skeleton).
     pub fn rebuild_skeleton_index(&mut self) {
+        const MAX_PER_SKELETON: usize = 4;
         let mut buckets: HashMap<String, Vec<(&str, u32)>> =
             HashMap::with_capacity(self.trie.len() / 2);
         for (word, freq) in self.trie.iter_entries() {
@@ -926,23 +927,26 @@ impl PhoneticDatabase {
                 continue;
             }
             let list = buckets.entry(skel).or_default();
-            if list.len() < 6 {
+            if list.len() < MAX_PER_SKELETON {
                 list.push((word, freq));
-                if list.len() == 6 {
+                if list.len() == MAX_PER_SKELETON {
                     list.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
                 }
-            } else if freq > list[5].1 {
-                list[5] = (word, freq);
+            } else if freq > list[MAX_PER_SKELETON - 1].1 {
+                list[MAX_PER_SKELETON - 1] = (word, freq);
                 list.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
             }
         }
         let mut index = HashMap::with_capacity(buckets.len());
         for (k, mut v) in buckets {
-            if v.len() < 6 {
+            if v.len() < MAX_PER_SKELETON {
                 v.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
             }
-            index.insert(k, v.into_iter().map(|(w, _)| w.to_string()).collect());
+            let mut words: Vec<String> = v.into_iter().map(|(w, _)| w.to_string()).collect();
+            words.shrink_to_fit();
+            index.insert(k, words);
         }
+        index.shrink_to_fit();
         self.skeleton_index = Arc::new(index);
         self.root_next_chars = Arc::new(self.trie.get_next_chars(""));
     }
@@ -1132,7 +1136,8 @@ impl PhoneticDatabase {
                 self.dictionary_path = Some(dict_path.clone());
                 self.dictionary_hash = Some(hash);
 
-                let bin_trie = crate::trie::PrefixTrie::load_binary(&dict_path)?;
+                let bin_trie = crate::trie::PrefixTrie::from_binary(&bytes)?;
+                drop(bytes);
                 *Arc::make_mut(&mut self.trie) = bin_trie;
             } else {
                 return Err(format!("Dictionary binary not found: {}", dict_path.display()).into());
