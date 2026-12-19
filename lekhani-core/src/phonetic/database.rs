@@ -903,6 +903,50 @@ impl PhoneticDatabase {
         self.overrides.lookup(input)
     }
 
+    /// Canonical texting skeleton shorthands shared across Avro and LPS engines
+    /// (e.g. `"kmn"` -> `["কেমন"]`, `"tmi"` -> `["তুমি"]`).
+    #[inline]
+    pub fn lookup_skeleton_shorthand(lower: &str) -> Option<&'static [&'static str]> {
+        match lower {
+            "kmn" => Some(&["কেমন"]),
+            "tmi" => Some(&["তুমি"]),
+            "tmr" => Some(&["তোমার"]),
+            "tmk" => Some(&["তোমাকে"]),
+            "tmdr" => Some(&["তোমাদের"]),
+            "amr" => Some(&["আমার"]),
+            "amk" => Some(&["আমাকে"]),
+            "amdr" => Some(&["আমাদের"]),
+            "apn" => Some(&["আপনি", "আপনার"]),
+            "bgl" | "bngl" => Some(&["বাংলা", "বাংলাদেশ"]),
+            "bngldesh" => Some(&["বাংলাদেশ"]),
+            "ekhno" | "ekhono" => Some(&["এখনো"]),
+            "aro" => Some(&["আরও", "আরো"]),
+            "kn" => Some(&["কেন"]),
+            "akhon" => Some(&["এখন"]),
+            "dhk" => Some(&["ঢাকা"]),
+            "smoy" | "smy" => Some(&["সময়"]),
+            "ktha" | "kth" => Some(&["কথা"]),
+            "bhl" | "bhlo" => Some(&["ভালো"]),
+            "thk" => Some(&["ঠিক", "থাকা"]),
+            "kchu" => Some(&["কিছু"]),
+            "kno" => Some(&["কেন", "কোনো"]),
+            "jdi" => Some(&["যদি"]),
+            "jkhn" => Some(&["যখন"]),
+            "tkhn" => Some(&["তখন"]),
+            "ekhn" => Some(&["এখন"]),
+            "kthay" | "ktay" => Some(&["কোথায়"]),
+            "shb" | "sb" => Some(&["সব"]),
+            "bndhu" => Some(&["বন্ধু"]),
+            "mnush" => Some(&["মানুষ"]),
+            "ajk" => Some(&["আজকে"]),
+            "klk" => Some(&["কালকে"]),
+            "prsn" => Some(&["প্রশ্ন"]),
+            "utr" => Some(&["উত্তর"]),
+            "parchhi" => Some(&["পারছি"]),
+            _ => None,
+        }
+    }
+
     /// Look up dictionary words matching the Latin phonetic skeleton in O(1).
     #[inline]
     pub fn lookup_skeleton(&self, latin: &str) -> &[String] {
