@@ -32,7 +32,8 @@ impl PhoneticSuggestion {
         if latin.len() < 3 || latin.len() > 10 || !latin.is_ascii() || max_results == 0 {
             return Vec::new();
         }
-        let (Some(s2s), Some(scratch)) = (self.seq2seq.as_ref(), self.seq2seq_scratch.as_mut()) else {
+        let (Some(s2s), Some(scratch)) = (self.seq2seq.as_ref(), self.seq2seq_scratch.as_mut())
+        else {
             return Vec::new();
         };
         let trie = &self.database.trie;

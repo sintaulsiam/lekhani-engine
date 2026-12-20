@@ -467,7 +467,8 @@ impl PhoneticSuggestion {
                 let base_boost = if phonetic_freq == 0 { 6600 } else { 5500 };
                 let score_scale = if phonetic_freq == 0 { 800.0 } else { 400.0 };
                 for (cand, p_score) in pragyan_cands.into_iter().take(6) {
-                    let delta = ((p_score - top_pragyan_score) * score_scale).clamp(-4000.0, 0.0) as i32;
+                    let delta =
+                        ((p_score - top_pragyan_score) * score_scale).clamp(-4000.0, 0.0) as i32;
                     let boost = base_boost + delta;
                     if cand.ends_with('ও') && cand.chars().count() >= 4 {
                         let stripped = &cand[..cand.len() - 'ও'.len_utf8()];
@@ -3269,7 +3270,9 @@ fn collect_lps_ortho_and_inflected_hits(
 
     // Preserve o = অ at Slot 0 while offering ো-kar fallback in Slots 1..5
     if (middle.ends_with('o') || middle.ends_with('O'))
-        && chars.last().is_some_and(|&last| is_bengali_consonant_char(last))
+        && chars
+            .last()
+            .is_some_and(|&last| is_bengali_consonant_char(last))
     {
         let okar = format!("{lps_top}ো");
         if !out.iter().any(|(w, _, _)| w == &okar) {
