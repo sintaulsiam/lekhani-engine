@@ -101,6 +101,32 @@ pub fn apply_contextual_homophone_rules(
     has_explicit_intent: bool,
     final_candidates: &mut Vec<String>,
 ) {
+    apply_contextual_homophone_rules_with_right(
+        middle,
+        context,
+        None,
+        pre,
+        post,
+        strict_avro_mode,
+        has_explicit_intent,
+        final_candidates,
+    );
+}
+
+/// Bidirectional contextual homophone and colloquial disambiguation supporting both left
+/// context words and the immediate following word (`right_word`).
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub fn apply_contextual_homophone_rules_with_right(
+    middle: &str,
+    context: &[&str],
+    right_word: Option<&str>,
+    pre: &str,
+    post: &str,
+    strict_avro_mode: bool,
+    has_explicit_intent: bool,
+    final_candidates: &mut Vec<String>,
+) {
     if strict_avro_mode || has_explicit_intent || !pre.is_empty() || !post.is_empty() {
         return;
     }
@@ -111,7 +137,8 @@ pub fn apply_contextual_homophone_rules(
         return;
     }
 
-    let banglish_match: Option<&'static str> = match middle.to_ascii_lowercase().as_str() {
+    let lower = middle.to_ascii_lowercase();
+    let banglish_match: Option<&'static str> = match lower.as_str() {
         "chere" => Some("ছেড়ে"),
         "keo" => Some("কেউ"),
         "bepar" => Some("ব্যাপার"),
@@ -130,7 +157,7 @@ pub fn apply_contextual_homophone_rules(
         return;
     }
 
-    if middle.len() > 7 {
+    if middle.len() > 14 {
         return;
     }
 
@@ -139,8 +166,14 @@ pub fn apply_contextual_homophone_rules(
             .iter()
             .any(|c| c.split_whitespace().any(|w| words.contains(&w)))
     };
+    let has_right = |words: &[&str]| -> bool {
+        right_word.is_some_and(|rw| {
+            let trimmed = rw.trim_matches(|c: char| !c.is_alphanumeric() && !('\u{0980}'..='\u{09FF}').contains(&c));
+            words.contains(&trimmed)
+        })
+    };
 
-    let ctx_match: Option<&'static str> = if context.is_empty() {
+    let ctx_match: Option<&'static str> = if context.is_empty() && right_word.is_none() {
         if middle.eq_ignore_ascii_case("aib") {
             Some("আইব")
         } else if middle.eq_ignore_ascii_case("bolsi") {
@@ -177,7 +210,7 @@ pub fn apply_contextual_homophone_rules(
         "পোশাক",
         "স্যান্ডেল",
     ]) {
-        match middle.to_ascii_lowercase().as_str() {
+        match lower.as_str() {
             "pori" => Some("পরি"),
             "pore" => Some("পরে"),
             "poro" => Some("পরো"),
@@ -185,20 +218,87 @@ pub fn apply_contextual_homophone_rules(
             "porbo" => Some("পরব"),
             _ => None,
         }
-    } else if middle.eq_ignore_ascii_case("aka") && has_ctx(&["ছবি"]) {
+    } else if lower == "pora"
+        && (has_ctx(&["বই", "পরীক্ষা", "লেখা", "পাঠ", "পত্রিকা", "গল্প"])
+            || has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"]))
+    {
+        Some("পড়া")
+    } else if lower == "aka" && has_ctx(&["ছবি"]) {
         Some("আঁকা")
-    } else if middle.eq_ignore_ascii_case("alo") && has_ctx(&["চাঁদের"]) {
+    } else if lower == "alo" && has_ctx(&["চাঁদের"]) {
         Some("আলো")
-    } else if middle.eq_ignore_ascii_case("dhowa") && has_ctx(&["আগুন", "ও"]) {
+    } else if lower == "dhowa" && has_ctx(&["আগুন", "ও"]) {
         Some("ধোঁয়া")
-    } else if middle.eq_ignore_ascii_case("kanda") && has_ctx(&["বাচ্চা"]) {
+    } else if lower == "kanda" && has_ctx(&["বাচ্চা"]) {
         Some("কাঁদা")
-    } else if middle.eq_ignore_ascii_case("ashbi") && has_ctx(&["তুই", "কখন"]) {
+    } else if lower == "ashbi" && has_ctx(&["তুই", "কখন"]) {
         Some("আসবি")
-    } else if middle.eq_ignore_ascii_case("ase")
+    } else if lower == "ase"
         && has_ctx(&["খবর", "সমস্যা", "টাকা", "কাজ", "সময়", "কথা"])
     {
         Some("আছে")
+    } else if lower == "kon"
+        && (has_ctx(&["ত্রিভুজ", "ত্রিভুজের", "সমকোণ", "সূক্ষ্ম", "স্থূল", "বৃত্তের", "রেখার"])
+            || has_right(&["ডিগ্রি", "তৈরি", "মাপ"]))
+    {
+        Some("কোণ")
+    } else if lower == "mon"
+        && (has_ctx(&["এক", "দুই", "তিন", "চার", "পাঁচ", "কয়", "কত", "দশ"])
+            && has_right(&["চাল", "ধান", "আলু", "পাট", "গম", "ওজন"]))
+    {
+        Some("মণ")
+    } else if lower == "shor" && has_ctx(&["দুধের", "দুধ", "দইয়ের"]) {
+        Some("সর")
+    } else if lower == "shor" && has_ctx(&["গলার", "কণ্ঠ", "উচ্চ", "নিম্ন", "সুর", "মধুর"]) {
+        Some("স্বর")
+    } else if lower == "bani"
+        && has_ctx(&["মহান", "ঈশ্বরের", "নবীর", "কোরআনের", "রবীন্দ্রনাথের", "গুরু", "উপদেশ"])
+    {
+        Some("বাণী")
+    } else if matches!(lower.as_str(), "dip" | "dwip")
+        && (has_ctx(&["সমুদ্রের", "সাগরের", "নদীর", "ছোট", "সুন্দর"])
+            || has_right(&["রাষ্ট্র", "অঞ্চল", "ভ্রমণ"]))
+        && !has_ctx(&["জ্বালাও", "প্রদীপ"])
+    {
+        Some("দ্বীপ")
+    } else if matches!(lower.as_str(), "dip" | "deep")
+        && (has_ctx(&["জ্বালাও", "মাটির", "আলো"]) || has_right(&["জ্বালাও", "জ্বলছে", "নিভে"]))
+    {
+        Some("দীপ")
+    } else if matches!(lower.as_str(), "kal" | "kalo")
+        && (has_ctx(&["রঙের", "রং", "ঘন", "কুচকুচে", "চুলের", "রাতের"])
+            || has_right(&["রঙের", "রং", "চুল", "মেঘ", "বিড়াল", "বেড়াল", "দাগ", "কাপড়", "টাকা"]))
+    {
+        Some("কালো")
+    } else if matches!(lower.as_str(), "bhasha" | "bhasa")
+        && (has_ctx(&["বাংলা", "ইংরেজি", "মাতৃ", "নিজের", "দেশের", "শুদ্ধ", "কথ্য"])
+            || has_right(&["আন্দোলন", "দিবস", "শহীদ", "শিক্ষা", "সাহিত্য", "ব্যবহার"]))
+    {
+        Some("ভাষা")
+    } else if lower == "chara"
+        && (has_ctx(&["গাছের", "ধানের", "আমের", "ফলের", "সবজির", "ছোট"])
+            || has_right(&["গাছ", "রোপণ", "লাগানো", "লাগাতে"]))
+    {
+        Some("চারা")
+    } else if lower == "kora"
+        && (has_right(&["চা", "শাসন", "আইন", "নজর", "হুঁশিয়ারি", "নির্দেশ", "পদক্ষেপ", "ভাষায়"])
+            || has_ctx(&["খুব", "এত"]))
+        && has_right(&["চা", "শাসন", "নজর", "আইন", "ভাষায়"])
+    {
+        Some("কড়া")
+    } else if lower == "bish"
+        && (has_ctx(&["সাপের", "বিষাক্ত", "ক্ষতিকর"]) || has_right(&["পান", "খেয়ে", "ক্রিয়া"]))
+    {
+        Some("বিষ")
+    } else if lower == "bish"
+        && has_right(&["টাকা", "জন", "বছর", "দিন", "মিনিট", "ঘণ্টা", "হাজার", "লাখ"])
+    {
+        Some("বিশ")
+    } else if lower == "gor"
+        && (has_ctx(&["হিসাব", "বয়স", "তাপমাত্রা", "নম্বর", "রানের", "দৈনিক", "মাসিক", "বার্ষিক"])
+            || has_right(&["বয়স", "হিসাব", "মান", "নম্বর", "তাপমাত্রা", "রান", "স্কোর", "আয়"]))
+    {
+        Some("গড়")
     } else {
         None
     };
@@ -251,5 +351,86 @@ mod tests {
             Some("সিসিটিভির")
         );
         assert_eq!(resolve_acronym_with_suffix("kotha"), None);
+    }
+
+    #[test]
+    fn test_bidirectional_contextual_homophones() {
+        let mut cands = vec!["ভাসা".to_string(), "ভাষা".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "bhasha",
+            &["বাংলা"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut cands,
+        );
+        assert_eq!(cands[0], "ভাষা");
+
+        let mut cands_r = vec!["ভাসা".to_string(), "ভাষা".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "bhasa",
+            &[],
+            Some("আন্দোলন"),
+            "",
+            "",
+            false,
+            false,
+            &mut cands_r,
+        );
+        assert_eq!(cands_r[0], "ভাষা");
+
+        let mut cands_neg = vec!["পরা".to_string(), "পড়া".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pora",
+            &["নতুন", "জামা"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut cands_neg,
+        );
+        assert_eq!(cands_neg[0], "পরা");
+
+        let mut cands_kora = vec!["করা".to_string(), "কড়া".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "kora",
+            &[],
+            Some("চা"),
+            "",
+            "",
+            false,
+            false,
+            &mut cands_kora,
+        );
+        assert_eq!(cands_kora[0], "কড়া");
+
+        let mut cands_bish = vec!["বিশ".to_string(), "বিষ".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "bish",
+            &[],
+            Some("টাকা"),
+            "",
+            "",
+            false,
+            false,
+            &mut cands_bish,
+        );
+        assert_eq!(cands_bish[0], "বিশ");
+
+        let mut cands_bish2 = vec!["বিশ".to_string(), "বিষ".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "bish",
+            &["সাপের"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut cands_bish2,
+        );
+        assert_eq!(cands_bish2[0], "বিষ");
     }
 }

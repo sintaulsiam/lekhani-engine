@@ -947,6 +947,24 @@ impl PhoneticDatabase {
         }
     }
 
+    /// Curated high-frequency phonetic overrides shared across Avro and LPS engines.
+    /// First entry is promoted to Slot 0; subsequent entries stay reachable as alternates
+    /// (e.g. `"obosho"` -> `["অবশ্য", "অবশ"]`).
+    #[inline]
+    pub fn lookup_common_phonetic_override(lower: &str) -> Option<&'static [&'static str]> {
+        match lower {
+            "chinho" => Some(&["চিহ্ন"]),
+            "attotag" | "attotyag" | "atmotag" | "atmotyag" => Some(&["আত্মত্যাগ"]),
+            "boishishto" | "boishishtyo" => Some(&["বৈশিষ্ট্য"]),
+            "shwadhinota" | "swadhinota" => Some(&["স্বাধীনতা"]),
+            "obosho" => Some(&["অবশ্য", "অবশ"]),
+            "obosso" | "oboshsho" | "oboshyo" => Some(&["অবশ্য"]),
+            "oboshoi" | "obossoi" | "oboshshoi" | "oboshyoi" => Some(&["অবশ্যই"]),
+            "otohpor" => Some(&["অতঃপর"]),
+            _ => None,
+        }
+    }
+
     /// Look up dictionary words matching the Latin phonetic skeleton in O(1).
     #[inline]
     pub fn lookup_skeleton(&self, latin: &str) -> &[String] {

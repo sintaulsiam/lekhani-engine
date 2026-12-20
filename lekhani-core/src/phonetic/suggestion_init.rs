@@ -21,6 +21,60 @@ impl PhoneticSuggestion {
         }
     }
 
+    /// Reuses the loaded INT8 Seq2Seq transducer for OOV/colloquial fallback (shared by Avro and LPS)
+    /// without reloading weights or allocating new scratch buffers.
+    pub fn predict_seq2seq_oov(
+        &mut self,
+        latin: &str,
+        reference: &str,
+        max_results: usize,
+    ) -> Vec<String> {
+        if latin.len() < 3 || latin.len() > 10 || !latin.is_ascii() || max_results == 0 {
+            return Vec::new();
+        }
+        let (Some(s2s), Some(scratch)) = (self.seq2seq.as_ref(), self.seq2seq_scratch.as_mut()) else {
+            return Vec::new();
+        };
+        let trie = &self.database.trie;
+        let root_chars = &self.database.root_next_chars;
+        let word_filter = |w: &str| trie.contains_exact(w);
+        let next_chars = |p: &str| {
+            if p.is_empty() && !root_chars.is_empty() {
+                Some(root_chars.as_ref().clone())
+            } else {
+                Some(trie.get_next_chars(p))
+            }
+        };
+        let mut s2s_cands = s2s.transliterate_constrained_with_next_chars(
+            latin,
+            1,
+            scratch,
+            None,
+            Some(&word_filter),
+            Some(&next_chars),
+        );
+        if s2s_cands.is_empty() && latin.len() <= 7 {
+            s2s_cands = s2s.transliterate(latin, 1, scratch);
+        }
+        let ref_chars = reference.chars().count();
+        let mut out = Vec::with_capacity(max_results.min(s2s_cands.len()));
+        for cand in s2s_cands {
+            if out.len() >= max_results {
+                break;
+            }
+            if !reference.is_empty()
+                && (crate::phonetic::ranking::grapheme_edit_distance(reference, &cand) > 2
+                    || cand.chars().count().abs_diff(ref_chars) > 1)
+            {
+                continue;
+            }
+            if !out.contains(&cand) {
+                out.push(cand);
+            }
+        }
+        out
+    }
+
     pub fn new() -> Self {
         let lm = lekhani_ai::LanguageModel::new();
         let mut sugg = Self {
