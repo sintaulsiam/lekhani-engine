@@ -961,6 +961,11 @@ impl PhoneticDatabase {
             "obosso" | "oboshsho" | "oboshyo" => Some(&["অবশ্য"]),
             "oboshoi" | "obossoi" | "oboshshoi" | "oboshyoi" => Some(&["অবশ্যই"]),
             "otohpor" => Some(&["অতঃপর"]),
+            "shotti" => Some(&["সত্যি"]),
+            "sotto" => Some(&["সত্য"]),
+            "bnagla" => Some(&["বাংলা"]),
+            "shongram" => Some(&["সংগ্রাম"]),
+            "mainshe" => Some(&["মাইনশে"]),
             _ => None,
         }
     }

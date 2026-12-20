@@ -125,6 +125,49 @@ impl PhoneticSuggestion {
         self.cache.clear();
     }
 
+    /// Loads `pragyan_unit_lm.bin` (Order-4 Joint Unit LM) from an explicit directory
+    /// without duplicating `dictionary.bin` in memory (`suggest_scored_with_trie` reads `self.database.trie`).
+    pub fn load_pragyan_from_dir(&mut self, dir: &std::path::Path) -> bool {
+        let p_model = dir.join("pragyan_unit_lm.bin");
+        if !p_model.is_file() {
+            return false;
+        }
+        let Ok(engine) = crate::phonetic::pragyan::PragyanEngine::load_from_file(
+            &p_model,
+            Arc::new(hashbrown::HashSet::new()),
+            Arc::new(hashbrown::HashSet::new()),
+        ) else {
+            return false;
+        };
+        self.pragyan_engine = Some(Arc::new(engine));
+        self.cache.clear();
+        true
+    }
+
+    /// Runs the loaded Pragyan Order-4 Joint Unit LM directly against `self.database.trie`.
+    pub fn predict_pragyan_candidates(
+        &self,
+        latin: &str,
+        max_results: usize,
+    ) -> Vec<(String, f64)> {
+        if max_results == 0 || latin.len() < 3 || latin.len() > 24 || !latin.is_ascii() {
+            return Vec::new();
+        }
+        let Some(ref engine) = self.pragyan_engine else {
+            return Vec::new();
+        };
+        let trie_opt = if !self.database.trie.is_empty() {
+            Some(self.database.trie.as_ref())
+        } else {
+            None
+        };
+        engine
+            .suggest_scored_with_trie(latin, crate::session::ShiftOrigin::AutoCapitalize, trie_opt)
+            .into_iter()
+            .take(max_results)
+            .collect()
+    }
+
     pub fn with_pragyan_engine(
         mut self,
         engine: Arc<crate::phonetic::pragyan::PragyanEngine>,
