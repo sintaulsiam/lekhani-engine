@@ -220,43 +220,7 @@ impl InputSession {
 
     pub fn get_auxiliary_text(&self) -> String {
         match self.active_layout_type {
-            ActiveLayoutType::Phonetic => {
-                let buf = self.phonetic.get_buffer();
-                if self.phonetic.suggestion_engine.config.phonetic_grammar
-                    == crate::PhoneticGrammar::Lps
-                {
-                    if let Some(chip) = self
-                        .phonetic
-                        .suggestion_engine
-                        .last_lps_chips()
-                        .iter()
-                        .rev()
-                        .find(|c| c.siblings.iter().any(|s| s != &c.active))
-                    {
-                        let alts: Vec<&str> = chip
-                            .siblings
-                            .iter()
-                            .filter(|s| s.as_str() != chip.active)
-                            .take(2)
-                            .map(String::as_str)
-                            .collect();
-                        if !alts.is_empty() {
-                            let mut hint = String::with_capacity(buf.len() + 32);
-                            hint.push_str(buf);
-                            hint.push_str("  [");
-                            for (i, alt) in alts.iter().enumerate() {
-                                if i > 0 {
-                                    hint.push_str("  ");
-                                }
-                                hint.push_str(&format!("Alt+{}: {}", i + 1, alt));
-                            }
-                            hint.push(']');
-                            return hint;
-                        }
-                    }
-                }
-                buf.to_string()
-            }
+            ActiveLayoutType::Phonetic => self.phonetic.get_buffer().to_string(),
             ActiveLayoutType::Fixed => String::new(),
         }
     }
