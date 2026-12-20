@@ -494,6 +494,10 @@ pub fn extract_candidate_features(
                     f.source_weight = 0.85;
                     f.phonetic_similarity = 0.80;
                     f.is_exact_phonetic = 0.85;
+                } else if dist == 2 {
+                    f.source_weight = 0.72;
+                    f.phonetic_similarity = 0.35;
+                    f.is_exact_phonetic = 0.40;
                 } else {
                     f.source_weight = 0.50;
                     f.phonetic_similarity = -(dist as f32 * 0.5);
