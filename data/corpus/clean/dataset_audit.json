@@ -1,0 +1,54 @@
+{
+  "total_unique_pairs": 184575,
+  "unique_bengali_targets": 58233,
+  "unique_roman_inputs": 169137,
+  "dev_rows_blocked": 9279,
+  "test_rows_blocked": 9228,
+  "dev_overlap_after_clean": 0,
+  "test_overlap_after_clean": 0,
+  "block_roman_keys": false,
+  "include_synthetic_scaled": false,
+  "download_public": false,
+  "sources": {
+    "dakshina_train": {
+      "seen": 94546,
+      "added_unique": 94545,
+      "dropped_invalid": 1
+    },
+    "llm_banglish_seed": {
+      "seen": 253,
+      "merged_dup": 104,
+      "added_unique": 123,
+      "dropped_leak": 26
+    },
+    "balanced_seq2seq_train": {
+      "seen": 310104,
+      "merged_dup": 193792,
+      "dropped_invalid": 26301,
+      "dropped_leak": 104,
+      "added_unique": 89907
+    }
+  },
+  "top_drop_reasons": [
+    [
+      "balanced_seq2seq_train:initial_mismatch",
+      25933
+    ],
+    [
+      "balanced_seq2seq_train:bad_initial_cluster",
+      358
+    ],
+    [
+      "balanced_seq2seq_train:repeated_char",
+      8
+    ],
+    [
+      "balanced_seq2seq_train:length_ratio",
+      2
+    ],
+    [
+      "dakshina_train:length_ratio",
+      1
+    ]
+  ]
+}

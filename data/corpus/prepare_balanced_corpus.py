@@ -20,7 +20,7 @@ import sys
 import time
 import unicodedata
 
-OUT_DIR = "/mnt/data/lekhani-engine/data/corpus"
+OUT_DIR = os.path.dirname(os.path.abspath(__file__))
 OUT_FILE = os.path.join(OUT_DIR, "bengali_corpus.txt")
 os.makedirs(OUT_DIR, exist_ok=True)
 
