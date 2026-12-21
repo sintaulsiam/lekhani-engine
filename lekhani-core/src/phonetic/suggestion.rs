@@ -445,9 +445,11 @@ impl PhoneticSuggestion {
             .is_some_and(|ov| ov.len() > 1);
         let skip_pragyan_fastpath = phonetic_freq >= 2000 && !has_ambig_override;
         let explicit_trailing_o = middle.ends_with('o') || middle.ends_with('O');
+        let skip_heavy_recovery = Self::is_likely_gibberish_or_too_long(middle);
         if !self.config.strict_avro_mode
             && self.config.enable_pragyan
             && !is_code
+            && !skip_heavy_recovery
             && !skip_pragyan_fastpath
         {
             if let Some(ref engine) = self.pragyan_engine {
@@ -499,7 +501,11 @@ impl PhoneticSuggestion {
         }
 
         // 3a-2.5. O(1) Phonetic Skeleton Dictionary Recovery
-        if !self.config.strict_avro_mode && !is_code && middle.len() >= 4 {
+        if !self.config.strict_avro_mode
+            && !is_code
+            && !skip_heavy_recovery
+            && middle.len() >= 4
+        {
             let g_len =
                 unicode_segmentation::UnicodeSegmentation::graphemes(phonetic.as_str(), true)
                     .count();
@@ -527,6 +533,7 @@ impl PhoneticSuggestion {
         let allow_s2s = self.config.enable_banglish_shorthand || !is_vowelless_shorthand;
         if !self.config.strict_avro_mode
             && !is_code
+            && !skip_heavy_recovery
             && allow_s2s
             && !self.database.trie.is_empty()
             && !primary_in_dict

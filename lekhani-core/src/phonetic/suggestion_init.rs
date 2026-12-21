@@ -145,13 +145,49 @@ impl PhoneticSuggestion {
         true
     }
 
+    /// Returns `true` when an ASCII phonetic buffer is too long or resembles keyboard mash /
+    /// mixed alphanumeric text, so heavy beam/neural/fuzzy recovery should be skipped.
+    pub fn is_likely_gibberish_or_too_long(input: &str) -> bool {
+        const MAX_HEAVY_LEN: usize = 22;
+        if input.len() > MAX_HEAVY_LEN {
+            return true;
+        }
+        let mut has_alpha = false;
+        let mut has_digit = false;
+        let mut consonant_run = 0u8;
+        for b in input.bytes() {
+            if b.is_ascii_digit() {
+                has_digit = true;
+                consonant_run = 0;
+            } else if b.is_ascii_alphabetic() {
+                has_alpha = true;
+                let low = b.to_ascii_lowercase();
+                if matches!(low, b'a' | b'e' | b'i' | b'o' | b'u' | b'y') {
+                    consonant_run = 0;
+                } else {
+                    consonant_run = consonant_run.saturating_add(1);
+                    if consonant_run >= 8 {
+                        return true;
+                    }
+                }
+            } else {
+                consonant_run = 0;
+            }
+        }
+        has_alpha && has_digit
+    }
+
     /// Runs the loaded Pragyan Order-4 Joint Unit LM directly against `self.database.trie`.
     pub fn predict_pragyan_candidates(
         &self,
         latin: &str,
         max_results: usize,
     ) -> Vec<(String, f64)> {
-        if max_results == 0 || latin.len() < 3 || latin.len() > 24 || !latin.is_ascii() {
+        if max_results == 0
+            || latin.len() < 3
+            || !latin.is_ascii()
+            || Self::is_likely_gibberish_or_too_long(latin)
+        {
             return Vec::new();
         }
         let Some(ref engine) = self.pragyan_engine else {
