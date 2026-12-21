@@ -148,7 +148,7 @@ impl PhoneticSuggestion {
     /// Returns `true` when an ASCII phonetic buffer is too long or resembles keyboard mash /
     /// mixed alphanumeric text, so heavy beam/neural/fuzzy recovery should be skipped.
     pub fn is_likely_gibberish_or_too_long(input: &str) -> bool {
-        const MAX_HEAVY_LEN: usize = 22;
+        const MAX_HEAVY_LEN: usize = 18;
         if input.len() > MAX_HEAVY_LEN {
             return true;
         }
