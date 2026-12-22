@@ -276,6 +276,19 @@ fn skeleton_hash(s: &str) -> u64 {
     hash
 }
 
+/// Cross-platform dictionary loading profile shared across Android, Linux, and Windows.
+/// Allows fixed Bengali layouts to skip phonetic override tables and skeleton recovery indexes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoadProfile {
+    /// Fixed Bengali layouts (National, Probhat, Gboard, Probaho):
+    /// loads `dictionary.bin`, `suffix.json`, and `autocorrect.json` only.
+    FixedBengali,
+    /// Phonetic Bengali layouts (Avro, LPS):
+    /// also loads `phonetic_overrides.bin` and maps/builds `skeleton_index.bin`.
+    #[default]
+    PhoneticBengali,
+}
+
 #[derive(Debug, Clone)]
 pub struct PhoneticDatabase {
     pub trie: Arc<PrefixTrie>,
@@ -1476,6 +1489,16 @@ impl PhoneticDatabase {
         dir: P,
         dict_filename: &str,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.load_from_dir_with_profile(dir, dict_filename, LoadProfile::PhoneticBengali)
+    }
+
+    /// Loads database from `dir` using the requested cross-platform [`LoadProfile`].
+    pub fn load_from_dir_with_profile<P: AsRef<Path>>(
+        &mut self,
+        dir: P,
+        dict_filename: &str,
+        profile: LoadProfile,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let dir = dir.as_ref();
         let dict_path = dir.join(dict_filename);
 
@@ -1544,21 +1567,23 @@ impl PhoneticDatabase {
             }
         }
 
-        let pov_bin_path = dir.join("phonetic_overrides.bin");
-        if pov_bin_path.exists() {
-            if let Ok(bytes) = std::fs::read(&pov_bin_path) {
-                if let Ok(zc) = ZeroCopyOverrides::from_bytes(bytes.into()) {
-                    self.overrides = zc;
+        if profile == LoadProfile::PhoneticBengali {
+            let pov_bin_path = dir.join("phonetic_overrides.bin");
+            if pov_bin_path.exists() {
+                if let Ok(bytes) = std::fs::read(&pov_bin_path) {
+                    if let Ok(zc) = ZeroCopyOverrides::from_bytes(bytes.into()) {
+                        self.overrides = zc;
+                    }
                 }
-            }
-        } else {
-            let pov_json_path = dir.join("phonetic_overrides.json");
-            if pov_json_path.exists() {
-                if let Ok(content) = std::fs::read_to_string(&pov_json_path) {
-                    if let Ok(map) =
-                        serde_json::from_str::<HashMap<String, Vec<(String, f32)>>>(&content)
-                    {
-                        self.overrides = ZeroCopyOverrides::from_hashbrown_map(&map);
+            } else {
+                let pov_json_path = dir.join("phonetic_overrides.json");
+                if pov_json_path.exists() {
+                    if let Ok(content) = std::fs::read_to_string(&pov_json_path) {
+                        if let Ok(map) =
+                            serde_json::from_str::<HashMap<String, Vec<(String, f32)>>>(&content)
+                        {
+                            self.overrides = ZeroCopyOverrides::from_hashbrown_map(&map);
+                        }
                     }
                 }
             }
@@ -1572,22 +1597,28 @@ impl PhoneticDatabase {
         trie.ensure_sorted();
         trie.shrink_to_fit();
 
-        // Load precompiled zero-copy mmap skeleton index if present & fresh,
-        // otherwise rebuild once and cache to disk for instant future cold boots.
-        let skel_path = dir.join("skeleton_index.bin");
-        let dict_hash_u64 = self.dictionary_hash.as_deref().map(skeleton_hash);
-        if let Ok(mmap_skel) = CompactSkeletonIndex::load_mmap(&skel_path, dict_hash_u64) {
-            self.skeleton_index = Arc::new(mmap_skel);
-            self.root_next_chars = Arc::new(self.trie.get_next_chars(""));
-        } else {
-            self.rebuild_skeleton_index();
-            if let Some(dh) = dict_hash_u64 {
-                if self.skeleton_index.save_binary(&skel_path, dh).is_ok() {
-                    if let Ok(mmap_skel) = CompactSkeletonIndex::load_mmap(&skel_path, Some(dh)) {
-                        self.skeleton_index = Arc::new(mmap_skel);
+        if profile == LoadProfile::PhoneticBengali {
+            // Load precompiled zero-copy mmap skeleton index if present & fresh,
+            // otherwise rebuild once and cache to disk for instant future cold boots.
+            let skel_path = dir.join("skeleton_index.bin");
+            let dict_hash_u64 = self.dictionary_hash.as_deref().map(skeleton_hash);
+            if let Ok(mmap_skel) = CompactSkeletonIndex::load_mmap(&skel_path, dict_hash_u64) {
+                self.skeleton_index = Arc::new(mmap_skel);
+                self.root_next_chars = Arc::new(self.trie.get_next_chars(""));
+            } else {
+                self.rebuild_skeleton_index();
+                if let Some(dh) = dict_hash_u64 {
+                    if self.skeleton_index.save_binary(&skel_path, dh).is_ok() {
+                        if let Ok(mmap_skel) = CompactSkeletonIndex::load_mmap(&skel_path, Some(dh))
+                        {
+                            self.skeleton_index = Arc::new(mmap_skel);
+                        }
                     }
                 }
             }
+        } else {
+            self.skeleton_index = Arc::new(CompactSkeletonIndex::default());
+            self.root_next_chars = Arc::new(self.trie.get_next_chars(""));
         }
 
         // Warm-start ranking perceptron weights if pre-trained weights exist in dictionary directory
