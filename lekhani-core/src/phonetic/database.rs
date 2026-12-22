@@ -1294,8 +1294,15 @@ impl PhoneticDatabase {
             let mut count = 0usize;
             while i < flat.len() && flat[i].0 == h {
                 if count < MAX_PER_SKELETON {
-                    indices.push(flat[i].2);
-                    count += 1;
+                    let cand_idx = flat[i].2;
+                    let cand_word = self.trie.word_at_index(cand_idx as usize);
+                    let dup = indices[start as usize..]
+                        .iter()
+                        .any(|&prev| self.trie.word_at_index(prev as usize) == cand_word);
+                    if !dup {
+                        indices.push(cand_idx);
+                        count += 1;
+                    }
                 }
                 i += 1;
             }
