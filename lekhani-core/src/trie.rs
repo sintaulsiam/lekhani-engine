@@ -51,6 +51,19 @@ impl PrefixTrie {
         self.buffer.get(start..end).unwrap_or("")
     }
 
+    /// Returns the word at the given `entries` index, or `""` if out of bounds.
+    #[inline]
+    pub fn word_at_index(&self, idx: usize) -> &str {
+        self.entries.get(idx).map(|e| self.word_at(e)).unwrap_or("")
+    }
+
+    /// Shrinks internal `buffer` and `entries` allocations to fit exact length.
+    /// Reclaims doubling overhead after injecting core frequency weights.
+    pub fn shrink_to_fit(&mut self) {
+        self.buffer.shrink_to_fit();
+        self.entries.shrink_to_fit();
+    }
+
     /// Iterate all `(word, freq)` pairs in the trie.
     #[inline]
     pub fn iter_entries(&self) -> impl Iterator<Item = (&str, u32)> + '_ {

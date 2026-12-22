@@ -83,12 +83,12 @@ pub fn segment_concatenated_token(
 
         // 3. O(1) phonetic skeleton fallback (e.g. "ase" -> "আছে")
         if part.len() >= 3 && !conv.is_empty() {
-            for skel_w in database.lookup_skeleton(part).iter().take(2) {
+            for skel_w in database.lookup_skeleton(part).take(2) {
                 if !is_isolated_consonant(skel_w)
                     && super::ranking::grapheme_edit_distance(&conv, skel_w) <= 1
                 {
                     let freq = database.get_frequency(skel_w);
-                    return Some((skel_w.clone(), freq));
+                    return Some((skel_w.to_string(), freq));
                 }
             }
         }

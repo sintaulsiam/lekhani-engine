@@ -249,7 +249,7 @@ impl PhoneticSuggestion {
                 .database
                 .suggest_phonetic_equivalences(middle, |k| self.convert_phonetic(k), 1)
                 .is_empty()
-                || self.database.lookup_skeleton(middle).iter().any(|w| {
+                || self.database.lookup_skeleton(middle).any(|w| {
                     (w.ends_with("তা") || w.ends_with("তি") || w.ends_with("ন্তর"))
                         && (self.database.is_exact_dictionary_word(w)
                             || self.database.trie.contains_exact(w))
