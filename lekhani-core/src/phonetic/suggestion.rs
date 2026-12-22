@@ -501,11 +501,7 @@ impl PhoneticSuggestion {
         }
 
         // 3a-2.5. O(1) Phonetic Skeleton Dictionary Recovery
-        if !self.config.strict_avro_mode
-            && !is_code
-            && !skip_heavy_recovery
-            && middle.len() >= 4
-        {
+        if !self.config.strict_avro_mode && !is_code && !skip_heavy_recovery && middle.len() >= 4 {
             let g_len =
                 unicode_segmentation::UnicodeSegmentation::graphemes(phonetic.as_str(), true)
                     .count();
