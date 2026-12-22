@@ -1504,14 +1504,22 @@ impl PhoneticDatabase {
 
         if dict_filename.ends_with(".bin") {
             if dict_path.exists() {
-                let bytes = std::fs::read(&dict_path)?;
-                let hash = crate::fs::compute_sha256_hex(&bytes);
-                self.dictionary_path = Some(dict_path.clone());
-                self.dictionary_hash = Some(hash);
+                if let Ok(mmap_trie) = crate::trie::PrefixTrie::load_mmap(&dict_path) {
+                    if let Some(raw) = mmap_trie.mmap_raw_bytes() {
+                        self.dictionary_hash = Some(crate::fs::compute_sha256_hex(raw));
+                    }
+                    self.dictionary_path = Some(dict_path.clone());
+                    *Arc::make_mut(&mut self.trie) = mmap_trie;
+                } else {
+                    let bytes = std::fs::read(&dict_path)?;
+                    let hash = crate::fs::compute_sha256_hex(&bytes);
+                    self.dictionary_path = Some(dict_path.clone());
+                    self.dictionary_hash = Some(hash);
 
-                let bin_trie = crate::trie::PrefixTrie::from_binary(&bytes)?;
-                drop(bytes);
-                *Arc::make_mut(&mut self.trie) = bin_trie;
+                    let bin_trie = crate::trie::PrefixTrie::from_binary(&bytes)?;
+                    drop(bytes);
+                    *Arc::make_mut(&mut self.trie) = bin_trie;
+                }
             } else {
                 return Err(format!("Dictionary binary not found: {}", dict_path.display()).into());
             }

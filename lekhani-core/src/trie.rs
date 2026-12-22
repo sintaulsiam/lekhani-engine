@@ -4,6 +4,145 @@
 //! footprint and cache-locality friendly binary search lookups.
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+/// Zero-copy `memmap2::Mmap` backing for an immutable `LDI3` v1 binary dictionary.
+/// Keeps the entire word buffer and entry table in clean OS-shared mmap pages
+/// (0 bytes of heap / Private Dirty RAM).
+#[derive(Debug)]
+pub struct MmapTrieBacking {
+    mmap: memmap2::Mmap,
+    entry_count: usize,
+    buf_offset: usize,
+}
+
+impl MmapTrieBacking {
+    const HEADER_LEN: usize = 16;
+    const ENTRY_LEN: usize = 10;
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.entry_count
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.entry_count == 0
+    }
+
+    #[inline]
+    pub fn raw_bytes(&self) -> &[u8] {
+        &self.mmap
+    }
+
+    #[inline]
+    fn entry_at(&self, idx: usize) -> TrieEntry {
+        let off = Self::HEADER_LEN + idx * Self::ENTRY_LEN;
+        let d = &self.mmap[off..off + Self::ENTRY_LEN];
+        TrieEntry {
+            offset: u32::from_le_bytes(d[0..4].try_into().unwrap()),
+            len: u16::from_le_bytes(d[4..6].try_into().unwrap()),
+            freq: u32::from_le_bytes(d[6..10].try_into().unwrap()),
+        }
+    }
+
+    #[inline]
+    fn word_at(&self, entry: &TrieEntry) -> &str {
+        let start = self.buf_offset + entry.offset as usize;
+        let end = start + entry.len as usize;
+        // UTF-8 validity and bounds are verified once in `from_file`.
+        unsafe { std::str::from_utf8_unchecked(&self.mmap[start..end]) }
+    }
+
+    #[inline]
+    fn word_at_index(&self, idx: usize) -> &str {
+        if idx >= self.entry_count {
+            return "";
+        }
+        let e = self.entry_at(idx);
+        self.word_at(&e)
+    }
+
+    #[inline]
+    fn binary_search_key(&self, key: &str) -> Result<usize, usize> {
+        let mut lo = 0usize;
+        let mut hi = self.entry_count;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let w = self.word_at_index(mid);
+            match w.cmp(key) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => return Ok(mid),
+            }
+        }
+        Err(lo)
+    }
+
+    fn from_file<P: AsRef<std::path::Path>>(path: P) -> Result<Self, std::io::Error> {
+        let file = std::fs::File::open(path)?;
+        let mmap = unsafe { memmap2::Mmap::map(&file)? };
+        if mmap.len() < Self::HEADER_LEN {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Binary data too short for header",
+            ));
+        }
+        if &mmap[0..4] != PrefixTrie::BINARY_MAGIC {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Invalid binary dictionary magic header",
+            ));
+        }
+        let version = u32::from_le_bytes(mmap[4..8].try_into().unwrap());
+        if version != PrefixTrie::BINARY_VERSION {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Unsupported binary dictionary version: {}", version),
+            ));
+        }
+        let entry_count = u32::from_le_bytes(mmap[8..12].try_into().unwrap()) as usize;
+        let buf_len = u32::from_le_bytes(mmap[12..16].try_into().unwrap()) as usize;
+        let entries_bytes = entry_count.checked_mul(Self::ENTRY_LEN).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "entry_count overflow")
+        })?;
+        let buf_offset = Self::HEADER_LEN + entries_bytes;
+        let expected_size = buf_offset.checked_add(buf_len).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "Trie file size overflow")
+        })?;
+        if mmap.len() < expected_size {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "Binary data truncated",
+            ));
+        }
+        // Validate UTF-8 buffer once up front.
+        std::str::from_utf8(&mmap[buf_offset..buf_offset + buf_len]).map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("Invalid UTF-8 in trie buffer: {}", e),
+            )
+        })?;
+        // Bounds-check every entry once so `word_at` never panics.
+        for i in 0..entry_count {
+            let off = Self::HEADER_LEN + i * Self::ENTRY_LEN;
+            let d = &mmap[off..off + Self::ENTRY_LEN];
+            let offset = u32::from_le_bytes(d[0..4].try_into().unwrap()) as usize;
+            let len = u16::from_le_bytes(d[4..6].try_into().unwrap()) as usize;
+            if offset.saturating_add(len) > buf_len {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Trie entry offset out of bounds",
+                ));
+            }
+        }
+        Ok(Self {
+            mmap,
+            entry_count,
+            buf_offset,
+        })
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrieEntry {
@@ -17,6 +156,10 @@ pub struct PrefixTrie {
     buffer: String,
     entries: Vec<TrieEntry>,
     is_sorted: bool,
+    /// Optional zero-copy `memmap2::Mmap` read-only base. When present, `buffer`/`entries`
+    /// act purely as a tiny mutable overlay for core frequency boosts and user-learned words.
+    #[serde(skip)]
+    mmap_base: Option<Arc<MmapTrieBacking>>,
 }
 
 impl PrefixTrie {
@@ -25,6 +168,7 @@ impl PrefixTrie {
             buffer: String::new(),
             entries: Vec::new(),
             is_sorted: true,
+            mmap_base: None,
         }
     }
 
@@ -33,6 +177,7 @@ impl PrefixTrie {
             buffer: String::with_capacity(capacity * 12),
             entries: Vec::with_capacity(capacity),
             is_sorted: true,
+            mmap_base: None,
         }
     }
 
@@ -41,7 +186,25 @@ impl PrefixTrie {
             buffer: String::with_capacity(buffer_capacity),
             entries: Vec::with_capacity(entries_capacity),
             is_sorted: true,
+            mmap_base: None,
         }
+    }
+
+    /// Memory-maps an `LDI3` v1 dictionary file directly with zero heap copies.
+    pub fn load_mmap<P: AsRef<std::path::Path>>(path: P) -> Result<Self, std::io::Error> {
+        let backing = MmapTrieBacking::from_file(path)?;
+        Ok(Self {
+            buffer: String::new(),
+            entries: Vec::new(),
+            is_sorted: true,
+            mmap_base: Some(Arc::new(backing)),
+        })
+    }
+
+    /// Returns the raw mmap bytes when backed by a zero-copy file (for SHA-256 hashing without copying).
+    #[inline]
+    pub fn mmap_raw_bytes(&self) -> Option<&[u8]> {
+        self.mmap_base.as_ref().map(|b| b.raw_bytes())
     }
 
     #[inline]
@@ -51,9 +214,21 @@ impl PrefixTrie {
         self.buffer.get(start..end).unwrap_or("")
     }
 
-    /// Returns the word at the given `entries` index, or `""` if out of bounds.
+    /// Returns the word at the given entry index (checking `mmap_base` first so
+    /// `skeleton_index.bin` indices stay 100% stable).
     #[inline]
     pub fn word_at_index(&self, idx: usize) -> &str {
+        if let Some(ref base) = self.mmap_base {
+            if idx < base.entry_count {
+                return base.word_at_index(idx);
+            }
+            let ov_idx = idx - base.entry_count;
+            return self
+                .entries
+                .get(ov_idx)
+                .map(|e| self.word_at(e))
+                .unwrap_or("");
+        }
         self.entries.get(idx).map(|e| self.word_at(e)).unwrap_or("")
     }
 
@@ -64,13 +239,20 @@ impl PrefixTrie {
         self.entries.shrink_to_fit();
     }
 
-    /// Iterate all `(word, freq)` pairs in the trie.
+    /// Iterate all `(word, freq)` pairs in the trie (`mmap_base` followed by overlay).
     #[inline]
     pub fn iter_entries(&self) -> impl Iterator<Item = (&str, u32)> + '_ {
-        self.entries.iter().map(|e| (self.word_at(e), e.freq))
+        let base_iter = self.mmap_base.as_ref().into_iter().flat_map(|base| {
+            (0..base.entry_count).map(move |i| {
+                let e = base.entry_at(i);
+                (base.word_at(&e), e.freq)
+            })
+        });
+        let ov_iter = self.entries.iter().map(|e| (self.word_at(e), e.freq));
+        base_iter.chain(ov_iter)
     }
 
-    /// Total memory footprint of raw dictionary data in bytes
+    /// Total heap memory footprint of raw dictionary data in bytes (`mmap` pages excluded).
     pub fn memory_usage(&self) -> usize {
         self.buffer.capacity() + (self.entries.capacity() * std::mem::size_of::<TrieEntry>())
     }
@@ -179,17 +361,42 @@ impl PrefixTrie {
 
     /// Exact lookup for a key returning borrowed reference and frequency
     pub fn get_exact(&self, key: &str) -> Option<(&str, u32)> {
-        if let Ok(idx) = self.entries.binary_search_by(|e| self.word_at(e).cmp(key)) {
-            let entry = &self.entries[idx];
-            return Some((self.word_at(entry), entry.freq));
+        if let Some(hit) = self.get_exact_raw(key) {
+            return Some(hit);
         }
         if let Some(nfd) = to_nfd_nukta(key) {
-            if let Ok(idx) = self.entries.binary_search_by(|e| self.word_at(e).cmp(&nfd)) {
-                let entry = &self.entries[idx];
-                return Some((self.word_at(entry), entry.freq));
-            }
+            return self.get_exact_raw(&nfd);
         }
         None
+    }
+
+    fn get_exact_raw(&self, key: &str) -> Option<(&str, u32)> {
+        let ov_hit = self
+            .entries
+            .binary_search_by(|e| self.word_at(e).cmp(key))
+            .ok()
+            .map(|idx| {
+                let entry = &self.entries[idx];
+                (self.word_at(entry), entry.freq)
+            });
+        let base_hit = self.mmap_base.as_ref().and_then(|base| {
+            base.binary_search_key(key).ok().map(|idx| {
+                let e = base.entry_at(idx);
+                (base.word_at(&e), e.freq)
+            })
+        });
+        match (ov_hit, base_hit) {
+            (Some(a), Some(b)) => {
+                if a.1 >= b.1 {
+                    Some(a)
+                } else {
+                    Some(b)
+                }
+            }
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
     }
 
     /// Get frequency weight of a word (returns 0 if unindexed)
@@ -219,6 +426,15 @@ impl PrefixTrie {
 
     #[inline]
     fn has_prefix_raw(&self, prefix: &str) -> bool {
+        if let Some(ref base) = self.mmap_base {
+            let base_ok = match base.binary_search_key(prefix) {
+                Ok(_) => true,
+                Err(idx) => idx < base.entry_count && base.word_at_index(idx).starts_with(prefix),
+            };
+            if base_ok {
+                return true;
+            }
+        }
         let start_idx = match self
             .entries
             .binary_search_by(|e| self.word_at(e).cmp(prefix))
@@ -236,10 +452,44 @@ impl PrefixTrie {
     /// Return all distinct immediate next characters following the given prefix in the trie.
     /// Operates in O(log N + K) time using binary search on the sorted entries.
     pub fn get_next_chars(&self, prefix: &str) -> Vec<char> {
-        if self.entries.is_empty() {
+        if self.is_empty() {
             return Vec::new();
         }
         let prefix_len = prefix.len();
+        let mut next_chars = Vec::new();
+
+        if let Some(ref base) = self.mmap_base {
+            let start_idx = match base.binary_search_key(prefix) {
+                Ok(idx) => idx,
+                Err(idx) => idx,
+            };
+            let mut idx = start_idx;
+            while idx < base.entry_count {
+                let word = base.word_at_index(idx);
+                if !word.starts_with(prefix) {
+                    break;
+                }
+                if let Some(ch) = word[prefix_len..].chars().next() {
+                    next_chars.push(ch);
+                    let next_byte_end = prefix_len + ch.len_utf8();
+                    let target = &word[..next_byte_end];
+                    let mut lo = idx + 1;
+                    let mut hi = base.entry_count;
+                    while lo < hi {
+                        let mid = lo + (hi - lo) / 2;
+                        if base.word_at_index(mid).starts_with(target) {
+                            lo = mid + 1;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    idx = lo;
+                } else {
+                    idx += 1;
+                }
+            }
+        }
+
         let start_idx = match self
             .entries
             .binary_search_by(|e| self.word_at(e).cmp(prefix))
@@ -247,7 +497,6 @@ impl PrefixTrie {
             Ok(idx) => idx,
             Err(idx) => idx,
         };
-        let mut next_chars = Vec::new();
         let mut idx = start_idx;
         while idx < self.entries.len() {
             let word = self.word_at(&self.entries[idx]);
@@ -255,7 +504,9 @@ impl PrefixTrie {
                 break;
             }
             if let Some(ch) = word[prefix_len..].chars().next() {
-                next_chars.push(ch);
+                if !next_chars.contains(&ch) {
+                    next_chars.push(ch);
+                }
                 let next_byte_end = prefix_len + ch.len_utf8();
                 let target = &word[..next_byte_end];
                 let rel = self.entries[idx + 1..]
@@ -270,7 +521,7 @@ impl PrefixTrie {
 
     /// Zero-allocation lookup returning borrowed string slices and frequency weights
     pub fn find_prefix_entries<'a>(&'a self, prefix: &str, limit: usize) -> Vec<(&'a str, u32)> {
-        if prefix.is_empty() || self.entries.is_empty() {
+        if prefix.is_empty() || self.is_empty() {
             return Vec::new();
         }
 
@@ -298,6 +549,26 @@ impl PrefixTrie {
         limit: usize,
         matched: &mut Vec<(&'a str, u32)>,
     ) {
+        let cap = (limit * 4).max(16);
+        if let Some(ref base) = self.mmap_base {
+            let start_idx = match base.binary_search_key(prefix) {
+                Ok(idx) => idx,
+                Err(idx) => idx,
+            };
+            for idx in start_idx..base.entry_count {
+                let e = base.entry_at(idx);
+                let word = base.word_at(&e);
+                if word.starts_with(prefix) {
+                    matched.push((word, e.freq));
+                    if matched.len() >= cap {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+
         let start_idx = match self
             .entries
             .binary_search_by(|e| self.word_at(e).cmp(prefix))
@@ -309,8 +580,14 @@ impl PrefixTrie {
         for entry in &self.entries[start_idx..] {
             let word = self.word_at(entry);
             if word.starts_with(prefix) {
-                matched.push((word, entry.freq));
-                if matched.len() >= (limit * 4).max(16) {
+                if let Some(existing) = matched.iter_mut().find(|(w, _)| *w == word) {
+                    if entry.freq > existing.1 {
+                        existing.1 = entry.freq;
+                    }
+                } else {
+                    matched.push((word, entry.freq));
+                }
+                if matched.len() >= cap * 2 {
                     break;
                 }
             } else {
@@ -336,16 +613,16 @@ impl PrefixTrie {
     }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        self.mmap_base.as_ref().map_or(0, |b| b.entry_count) + self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 
     /// Iterate over all words and frequencies
     pub fn iter(&self) -> impl Iterator<Item = (&str, u32)> {
-        self.entries.iter().map(move |e| (self.word_at(e), e.freq))
+        self.iter_entries()
     }
 
     const BINARY_MAGIC: &'static [u8; 4] = b"LDI3";
@@ -489,6 +766,7 @@ impl PrefixTrie {
             buffer,
             entries,
             is_sorted: true,
+            mmap_base: None,
         })
     }
 
