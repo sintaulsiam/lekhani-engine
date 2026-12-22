@@ -77,6 +77,204 @@ pub struct ContextNode {
     pub transitions: Vec<(UnitId, f32)>,
 }
 
+/// Zero-copy `memmap2::Mmap` backing for `JointUnitLM::contexts` (`PRGY` v2 sidecar).
+/// Eliminates tens of thousands of tiny `HashMap<Vec<UnitId>, ContextNode>` heap allocations.
+pub struct MmapPragyanContexts {
+    mmap: memmap2::Mmap,
+    order: usize,
+    /// Per level (0..order): `(entry_count, entries_offset, transitions_offset)`
+    levels: Vec<(usize, usize, usize)>,
+}
+
+impl MmapPragyanContexts {
+    const MAGIC: &'static [u8; 4] = b"PRGY";
+    const VERSION: u32 = 2;
+    const ENTRY_SIZE: usize = 24; // key_hash:u64, c_total:f32, t_unique:u16, trans_len:u16, trans_start:u32, _pad:u32
+    const TRANS_SIZE: usize = 8; // unit_id:u16, _pad:u16, count:f32
+
+    #[inline]
+    fn hash_ctx(ctx: &[UnitId]) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        // Include length to avoid prefix collisions (e.g. [0] vs [0, 0])
+        h ^= ctx.len() as u64;
+        h = h.wrapping_mul(0x100000001b3);
+        for &u in ctx {
+            let b = u.to_le_bytes();
+            h ^= b[0] as u64;
+            h = h.wrapping_mul(0x100000001b3);
+            h ^= b[1] as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h
+    }
+
+    /// Saves `contexts` into an 8-byte aligned `PRGY` v2 binary file.
+    pub fn save_from_contexts<P: AsRef<Path>>(
+        path: P,
+        contexts: &[HashMap<Vec<UnitId>, ContextNode>],
+        source_len: u64,
+    ) -> std::io::Result<()> {
+        use std::io::Write;
+        let order = contexts.len();
+        let header_len = 24 + order * 24;
+        type MmapEntryTuple = (u64, f32, u16, u16, u32);
+        let mut level_metas: Vec<(u64, u64, u64)> = Vec::with_capacity(order);
+        let mut level_entries: Vec<Vec<MmapEntryTuple>> = Vec::with_capacity(order);
+        let mut level_trans: Vec<Vec<(UnitId, f32)>> = Vec::with_capacity(order);
+
+        let mut cursor = header_len as u64;
+        for map in contexts {
+            let mut sorted: Vec<(&Vec<UnitId>, &ContextNode)> = map.iter().collect();
+            sorted.sort_unstable_by_key(|(k, _)| Self::hash_ctx(k.as_slice()));
+
+            let mut entries = Vec::with_capacity(sorted.len());
+            let mut trans = Vec::new();
+            for (k, node) in sorted {
+                let h = Self::hash_ctx(k.as_slice());
+                let t_start = trans.len() as u32;
+                let t_len = node.transitions.len().min(u16::MAX as usize) as u16;
+                trans.extend_from_slice(&node.transitions[..t_len as usize]);
+                entries.push((h, node.c_total, node.t_unique, t_len, t_start));
+            }
+            let entries_off = cursor;
+            cursor += (entries.len() * Self::ENTRY_SIZE) as u64;
+            let trans_off = cursor;
+            cursor += (trans.len() * Self::TRANS_SIZE) as u64;
+            level_metas.push((entries.len() as u64, entries_off, trans_off));
+            level_entries.push(entries);
+            level_trans.push(trans);
+        }
+
+        let mut f = std::fs::File::create(path)?;
+        f.write_all(Self::MAGIC)?;
+        f.write_all(&Self::VERSION.to_le_bytes())?;
+        f.write_all(&(order as u64).to_le_bytes())?;
+        f.write_all(&source_len.to_le_bytes())?;
+        for &(count, e_off, t_off) in &level_metas {
+            f.write_all(&count.to_le_bytes())?;
+            f.write_all(&e_off.to_le_bytes())?;
+            f.write_all(&t_off.to_le_bytes())?;
+        }
+        for entries in &level_entries {
+            for &(h, c_total, t_unique, t_len, t_start) in entries {
+                let mut rec = [0u8; Self::ENTRY_SIZE];
+                rec[0..8].copy_from_slice(&h.to_le_bytes());
+                rec[8..12].copy_from_slice(&c_total.to_le_bytes());
+                rec[12..14].copy_from_slice(&t_unique.to_le_bytes());
+                rec[14..16].copy_from_slice(&t_len.to_le_bytes());
+                rec[16..20].copy_from_slice(&t_start.to_le_bytes());
+                f.write_all(&rec)?;
+            }
+        }
+        for trans in &level_trans {
+            for &(uid, cnt) in trans {
+                let mut rec = [0u8; Self::TRANS_SIZE];
+                rec[0..2].copy_from_slice(&uid.to_le_bytes());
+                rec[4..8].copy_from_slice(&cnt.to_le_bytes());
+                f.write_all(&rec)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn load_mmap<P: AsRef<Path>>(path: P, expected_source_len: u64) -> std::io::Result<Self> {
+        let file = std::fs::File::open(path)?;
+        let mmap = unsafe { memmap2::Mmap::map(&file)? };
+        if mmap.len() < 24 || &mmap[0..4] != Self::MAGIC {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Invalid PRGY v2 magic",
+            ));
+        }
+        let version = u32::from_le_bytes(mmap[4..8].try_into().unwrap());
+        if version != Self::VERSION {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Unsupported PRGY version",
+            ));
+        }
+        let order = u64::from_le_bytes(mmap[8..16].try_into().unwrap()) as usize;
+        let src_len = u64::from_le_bytes(mmap[16..24].try_into().unwrap());
+        if src_len != expected_source_len || mmap.len() < 24 + order * 24 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "PRGY v2 source length mismatch or truncated",
+            ));
+        }
+        let mut levels = Vec::with_capacity(order);
+        for i in 0..order {
+            let base = 24 + i * 24;
+            let count = u64::from_le_bytes(mmap[base..base + 8].try_into().unwrap()) as usize;
+            let e_off = u64::from_le_bytes(mmap[base + 8..base + 16].try_into().unwrap()) as usize;
+            let t_off = u64::from_le_bytes(mmap[base + 16..base + 24].try_into().unwrap()) as usize;
+            levels.push((count, e_off, t_off));
+        }
+        Ok(Self {
+            mmap,
+            order,
+            levels,
+        })
+    }
+
+    #[inline]
+    fn lookup(&self, level: usize, ctx: &[UnitId], unit: UnitId) -> Option<(f32, f32, u16)> {
+        if level >= self.order {
+            return None;
+        }
+        let (count, e_off, t_off) = self.levels[level];
+        if count == 0 {
+            return None;
+        }
+        let target = Self::hash_ctx(ctx);
+        let mut lo = 0usize;
+        let mut hi = count;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let off = e_off + mid * Self::ENTRY_SIZE;
+            if off + Self::ENTRY_SIZE > self.mmap.len() {
+                return None;
+            }
+            let h = u64::from_le_bytes(self.mmap[off..off + 8].try_into().unwrap());
+            if h < target {
+                lo = mid + 1;
+            } else if h > target {
+                hi = mid;
+            } else {
+                let c_total = f32::from_le_bytes(self.mmap[off + 8..off + 12].try_into().unwrap());
+                let t_unique =
+                    u16::from_le_bytes(self.mmap[off + 12..off + 14].try_into().unwrap());
+                let t_len =
+                    u16::from_le_bytes(self.mmap[off + 14..off + 16].try_into().unwrap()) as usize;
+                let t_start =
+                    u32::from_le_bytes(self.mmap[off + 16..off + 20].try_into().unwrap()) as usize;
+                // Binary search transitions for `unit`
+                let mut tlo = 0usize;
+                let mut thi = t_len;
+                let mut unit_count = 0.0f32;
+                while tlo < thi {
+                    let tmid = tlo + (thi - tlo) / 2;
+                    let toff = t_off + (t_start + tmid) * Self::TRANS_SIZE;
+                    if toff + Self::TRANS_SIZE > self.mmap.len() {
+                        break;
+                    }
+                    let u = u16::from_le_bytes(self.mmap[toff..toff + 2].try_into().unwrap());
+                    if u < unit {
+                        tlo = tmid + 1;
+                    } else if u > unit {
+                        thi = tmid;
+                    } else {
+                        unit_count =
+                            f32::from_le_bytes(self.mmap[toff + 4..toff + 8].try_into().unwrap());
+                        break;
+                    }
+                }
+                return Some((unit_count, c_total, t_unique));
+            }
+        }
+        None
+    }
+}
+
 /// Compact Joint Unit Language Model with Witten-Bell backoff smoothing.
 ///
 /// Designed to fit in < 3.0 MB on disk (Gate G6 compliant) and execute scoring
@@ -88,6 +286,9 @@ pub struct JointUnitLM {
     /// Level-specific context maps. contexts[0] = unigrams (empty ctx), contexts[1] = bigrams, etc.
     pub contexts: Vec<HashMap<Vec<UnitId>, ContextNode>>,
     pub unigram_probs: Vec<f32>,
+    /// Optional zero-copy mmap backing for `contexts` (`PRGY` v2 sidecar).
+    #[serde(skip)]
+    pub mmap_contexts: Option<Arc<MmapPragyanContexts>>,
 }
 
 impl JointUnitLM {
@@ -168,6 +369,7 @@ impl JointUnitLM {
             vocab,
             contexts,
             unigram_probs,
+            mmap_contexts: None,
         }
     }
 
@@ -194,6 +396,16 @@ impl JointUnitLM {
         };
 
         let effective_n = ctx.len() + 1;
+        if let Some(ref mmap_ctx) = self.mmap_contexts {
+            if let Some((count, c_total, t_unique)) = mmap_ctx.lookup(effective_n - 1, ctx, unit) {
+                let t_u = t_unique as f32;
+                let lambda = 1.0 - (t_u / (c_total + t_u));
+                let p_higher = count / c_total;
+                let p_backoff = self.score_unit_witten_bell(unit, &ctx[1..], effective_n - 1);
+                return lambda * p_higher + (1.0 - lambda) * p_backoff;
+            }
+            return self.score_unit_witten_bell(unit, &ctx[1..], effective_n - 1);
+        }
         if let Some(node) = self.contexts[effective_n - 1].get(ctx) {
             let count = node
                 .transitions
@@ -544,13 +756,35 @@ impl PragyanEngine {
     }
 
     /// Attempts to load the trained model binary from disk.
+    /// Automatically builds/maps a zero-copy `PRGY` v2 sidecar to drop `contexts` heap RAM to ~0 MB.
     pub fn load_from_file<P: AsRef<Path>>(
         model_path: P,
         dict_words: Arc<HashSet<String>>,
         dict_keys: Arc<HashSet<String>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let bytes = std::fs::read(model_path)?;
-        let lm: JointUnitLM = bincode::deserialize(&bytes)?;
+        let path_ref = model_path.as_ref();
+        let bytes = std::fs::read(path_ref)?;
+        let src_len = bytes.len() as u64;
+        let mut lm: JointUnitLM = bincode::deserialize(&bytes)?;
+        drop(bytes);
+
+        let sidecar = path_ref.with_extension("mmap.bin");
+        let mmap_opt = MmapPragyanContexts::load_mmap(&sidecar, src_len)
+            .ok()
+            .or_else(|| {
+                if MmapPragyanContexts::save_from_contexts(&sidecar, &lm.contexts, src_len).is_ok()
+                {
+                    MmapPragyanContexts::load_mmap(&sidecar, src_len).ok()
+                } else {
+                    None
+                }
+            });
+        if let Some(mmap_ctx) = mmap_opt {
+            lm.mmap_contexts = Some(Arc::new(mmap_ctx));
+            // Free the huge deserialized HashMap<Vec<UnitId>, ContextNode> heap immediately!
+            lm.contexts.clear();
+            lm.contexts.shrink_to_fit();
+        }
         Ok(Self::new(Arc::new(lm), dict_words, dict_keys))
     }
 
