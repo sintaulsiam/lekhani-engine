@@ -33,7 +33,8 @@ pub struct MmapSkeletonBacking {
 
 impl MmapSkeletonBacking {
     const MAGIC: &'static [u8; 4] = b"LKSK";
-    const VERSION: u32 = 1;
+    // v2: indices match MmapTrieBacking order (base[0..base_len] followed by overlay[base_len..]).
+    const VERSION: u32 = 2;
     const HEADER_LEN: usize = 24;
 
     #[inline]
