@@ -325,6 +325,19 @@ impl PhoneticSuggestion {
         self.cache.clear();
     }
 
+    /// Releases ephemeral caches and optional heavy secondary models (Pragyan LM)
+    /// under OS memory pressure (`onTrimMemory(TRIM_MEMORY_UI_HIDDEN)` / idle timeout).
+    /// Call `load_pragyan_from_dir` lazily when re-entering active typing if needed.
+    pub fn trim_caches(&mut self) {
+        self.cache.clear();
+        self.cache.shrink_to_fit();
+        self.last_computed_features.clear();
+        self.last_computed_features.shrink_to_fit();
+        self.last_computed_candidates.clear();
+        self.last_computed_candidates.shrink_to_fit();
+        self.pragyan_engine = None;
+    }
+
     pub fn get_last_computed_features(&self) -> &[RankFeatures] {
         &self.last_computed_features
     }

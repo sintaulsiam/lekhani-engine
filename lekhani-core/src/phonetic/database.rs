@@ -11,49 +11,256 @@ use std::sync::{Arc, OnceLock, RwLock};
 pub type PhoneticOverrideMap = HashMap<String, Vec<(String, f32)>>;
 
 /// Compact, flat-arena phonetic skeleton reverse index.
-/// Replaces `HashMap<String, Vec<String>>` (~197k heap allocations, ~12 MB)
-/// with 3 contiguous `Vec`s (~1.7 MB total, zero heap fragmentation).
-#[derive(Debug, Clone, Default)]
-pub struct CompactSkeletonIndex {
-    hashes: Vec<u64>,
-    ranges: Vec<(u32, u8)>,
-    indices: Vec<u32>,
+/// Supports both in-memory `Vec`s (when rebuilt dynamically) and zero-copy
+/// `memmap2::Mmap` backing (`LKSK` v1) for ~0 MB Private Dirty RAM and instant boot.
+#[derive(Debug, Clone)]
+pub enum CompactSkeletonIndex {
+    Heap {
+        hashes: Vec<u64>,
+        ranges: Vec<(u32, u8)>,
+        indices: Vec<u32>,
+    },
+    Mmap(Arc<MmapSkeletonBacking>),
+}
+
+#[derive(Debug)]
+pub struct MmapSkeletonBacking {
+    mmap: memmap2::Mmap,
+    hash_count: usize,
+    index_count: usize,
+    dict_hash: u64,
+}
+
+impl MmapSkeletonBacking {
+    const MAGIC: &'static [u8; 4] = b"LKSK";
+    const VERSION: u32 = 1;
+    const HEADER_LEN: usize = 24;
+
+    #[inline]
+    fn hashes_offset() -> usize {
+        Self::HEADER_LEN
+    }
+
+    #[inline]
+    fn ranges_offset(&self) -> usize {
+        Self::HEADER_LEN + self.hash_count * 8
+    }
+
+    #[inline]
+    fn indices_offset(&self) -> usize {
+        Self::HEADER_LEN + self.hash_count * 16
+    }
+
+    #[inline]
+    fn hash_at(&self, i: usize) -> u64 {
+        let off = Self::hashes_offset() + i * 8;
+        let bytes = &self.mmap[off..off + 8];
+        u64::from_le_bytes(bytes.try_into().unwrap())
+    }
+
+    #[inline]
+    fn range_at(&self, i: usize) -> (u32, u8) {
+        let off = self.ranges_offset() + i * 8;
+        let start = u32::from_le_bytes(self.mmap[off..off + 4].try_into().unwrap());
+        let len = self.mmap[off + 4];
+        (start, len)
+    }
+
+    #[inline]
+    fn index_slice(&self, start: usize, len: usize) -> &[u32] {
+        let off = self.indices_offset() + start * 4;
+        let end = off + len * 4;
+        if end > self.mmap.len() {
+            return &[];
+        }
+        // indices_offset is 8-byte aligned (HEADER_LEN=24, hash_count*16), so u32 alignment is guaranteed.
+        unsafe { std::slice::from_raw_parts(self.mmap.as_ptr().add(off) as *const u32, len) }
+    }
+}
+
+impl Default for CompactSkeletonIndex {
+    fn default() -> Self {
+        Self::Heap {
+            hashes: Vec::new(),
+            ranges: Vec::new(),
+            indices: Vec::new(),
+        }
+    }
 }
 
 impl CompactSkeletonIndex {
     #[inline]
     pub fn len(&self) -> usize {
-        self.hashes.len()
+        match self {
+            Self::Heap { hashes, .. } => hashes.len(),
+            Self::Mmap(m) => m.hash_count,
+        }
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.hashes.is_empty()
+        self.len() == 0
     }
 
     #[inline]
     pub fn total_values(&self) -> usize {
-        self.indices.len()
+        match self {
+            Self::Heap { indices, .. } => indices.len(),
+            Self::Mmap(m) => m.index_count,
+        }
     }
 
     #[inline]
     pub fn memory_usage(&self) -> usize {
-        self.hashes.capacity() * std::mem::size_of::<u64>()
-            + self.ranges.capacity() * std::mem::size_of::<(u32, u8)>()
-            + self.indices.capacity() * std::mem::size_of::<u32>()
+        match self {
+            Self::Heap {
+                hashes,
+                ranges,
+                indices,
+            } => {
+                hashes.capacity() * std::mem::size_of::<u64>()
+                    + ranges.capacity() * std::mem::size_of::<(u32, u8)>()
+                    + indices.capacity() * std::mem::size_of::<u32>()
+            }
+            Self::Mmap(_) => 0, // Backed by clean OS mmap pages, 0 heap bytes
+        }
     }
 
     #[inline]
     pub fn get_indices(&self, skeleton: &str) -> &[u32] {
         let h = skeleton_hash(skeleton);
-        match self.hashes.binary_search(&h) {
-            Ok(pos) => {
-                let (start, len) = self.ranges[pos];
-                let s = start as usize;
-                let e = s + len as usize;
-                self.indices.get(s..e).unwrap_or(&[])
+        match self {
+            Self::Heap {
+                hashes,
+                ranges,
+                indices,
+            } => match hashes.binary_search(&h) {
+                Ok(pos) => {
+                    let (start, len) = ranges[pos];
+                    let s = start as usize;
+                    let e = s + len as usize;
+                    indices.get(s..e).unwrap_or(&[])
+                }
+                Err(_) => &[],
+            },
+            Self::Mmap(m) => {
+                let mut lo = 0usize;
+                let mut hi = m.hash_count;
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    let mh = m.hash_at(mid);
+                    if mh < h {
+                        lo = mid + 1;
+                    } else if mh > h {
+                        hi = mid;
+                    } else {
+                        let (start, len) = m.range_at(mid);
+                        return m.index_slice(start as usize, len as usize);
+                    }
+                }
+                &[]
             }
-            Err(_) => &[],
+        }
+    }
+
+    /// Serializes a heap `CompactSkeletonIndex` into the zero-copy `LKSK` v1 binary format.
+    pub fn save_binary<P: AsRef<Path>>(&self, path: P, dict_hash: u64) -> std::io::Result<()> {
+        use std::io::Write;
+        let (hashes, ranges, indices) = match self {
+            Self::Heap {
+                hashes,
+                ranges,
+                indices,
+            } => (hashes.as_slice(), ranges.as_slice(), indices.as_slice()),
+            Self::Mmap(_) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "Cannot re-serialize an mmap-backed skeleton index",
+                ))
+            }
+        };
+        let mut f = std::fs::File::create(path)?;
+        f.write_all(MmapSkeletonBacking::MAGIC)?;
+        f.write_all(&MmapSkeletonBacking::VERSION.to_le_bytes())?;
+        f.write_all(&(hashes.len() as u32).to_le_bytes())?;
+        f.write_all(&(indices.len() as u32).to_le_bytes())?;
+        f.write_all(&dict_hash.to_le_bytes())?;
+        for &h in hashes {
+            f.write_all(&h.to_le_bytes())?;
+        }
+        for &(start, len) in ranges {
+            let mut rec = [0u8; 8];
+            rec[0..4].copy_from_slice(&start.to_le_bytes());
+            rec[4] = len;
+            f.write_all(&rec)?;
+        }
+        for &idx in indices {
+            f.write_all(&idx.to_le_bytes())?;
+        }
+        Ok(())
+    }
+
+    /// Memory-maps a precompiled `LKSK` v1 skeleton index file with zero heap allocations.
+    pub fn load_mmap<P: AsRef<Path>>(
+        path: P,
+        expected_dict_hash: Option<u64>,
+    ) -> std::io::Result<Self> {
+        let file = std::fs::File::open(path)?;
+        let mmap = unsafe { memmap2::Mmap::map(&file)? };
+        if mmap.len() < MmapSkeletonBacking::HEADER_LEN {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "LKSK file too short",
+            ));
+        }
+        if &mmap[0..4] != MmapSkeletonBacking::MAGIC {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Invalid LKSK magic",
+            ));
+        }
+        let version = u32::from_le_bytes(mmap[4..8].try_into().unwrap());
+        if version != MmapSkeletonBacking::VERSION {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Unsupported LKSK version",
+            ));
+        }
+        let hash_count = u32::from_le_bytes(mmap[8..12].try_into().unwrap()) as usize;
+        let index_count = u32::from_le_bytes(mmap[12..16].try_into().unwrap()) as usize;
+        let dict_hash = u64::from_le_bytes(mmap[16..24].try_into().unwrap());
+        if let Some(exp) = expected_dict_hash {
+            if dict_hash != exp {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "LKSK dict hash mismatch",
+                ));
+            }
+        }
+        let expected_len = MmapSkeletonBacking::HEADER_LEN
+            .checked_add(hash_count.saturating_mul(16))
+            .and_then(|s| s.checked_add(index_count.saturating_mul(4)))
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "LKSK size overflow")
+            })?;
+        if mmap.len() < expected_len {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "LKSK file truncated",
+            ));
+        }
+        Ok(Self::Mmap(Arc::new(MmapSkeletonBacking {
+            mmap,
+            hash_count,
+            index_count,
+            dict_hash,
+        })))
+    }
+
+    pub fn dict_hash(&self) -> Option<u64> {
+        match self {
+            Self::Mmap(m) => Some(m.dict_hash),
+            Self::Heap { .. } => None,
         }
     }
 }
@@ -1086,7 +1293,7 @@ impl PhoneticDatabase {
         ranges.shrink_to_fit();
         indices.shrink_to_fit();
 
-        self.skeleton_index = Arc::new(CompactSkeletonIndex {
+        self.skeleton_index = Arc::new(CompactSkeletonIndex::Heap {
             hashes,
             ranges,
             indices,
@@ -1365,8 +1572,23 @@ impl PhoneticDatabase {
         trie.ensure_sorted();
         trie.shrink_to_fit();
 
-        // Build O(1) phonetic skeleton reverse index (top 4 frequency-ranked words per skeleton)
-        self.rebuild_skeleton_index();
+        // Load precompiled zero-copy mmap skeleton index if present & fresh,
+        // otherwise rebuild once and cache to disk for instant future cold boots.
+        let skel_path = dir.join("skeleton_index.bin");
+        let dict_hash_u64 = self.dictionary_hash.as_deref().map(skeleton_hash);
+        if let Ok(mmap_skel) = CompactSkeletonIndex::load_mmap(&skel_path, dict_hash_u64) {
+            self.skeleton_index = Arc::new(mmap_skel);
+            self.root_next_chars = Arc::new(self.trie.get_next_chars(""));
+        } else {
+            self.rebuild_skeleton_index();
+            if let Some(dh) = dict_hash_u64 {
+                if self.skeleton_index.save_binary(&skel_path, dh).is_ok() {
+                    if let Ok(mmap_skel) = CompactSkeletonIndex::load_mmap(&skel_path, Some(dh)) {
+                        self.skeleton_index = Arc::new(mmap_skel);
+                    }
+                }
+            }
+        }
 
         // Warm-start ranking perceptron weights if pre-trained weights exist in dictionary directory
         let rank_weights_path = dir.join("rank_weights_v2.json");
