@@ -75,7 +75,10 @@ fn is_sentence_break_char(c: char) -> bool {
 fn strip_edge_punctuation(s: &str) -> &str {
     s.trim().trim_matches(|c: char| {
         c.is_ascii_punctuation()
-            || matches!(c, '।' | '॥' | '—' | '–' | '‘' | '’' | '“' | '”' | '…' | ',' | '?' | '!')
+            || matches!(
+                c,
+                '।' | '॥' | '—' | '–' | '‘' | '’' | '“' | '”' | '…' | ',' | '?' | '!'
+            )
     })
 }
 
@@ -1470,7 +1473,8 @@ mod tests {
         let trie = PrefixTrie::new();
 
         // 1. Orphan fragments & leading-kar tokens must never enter observed_counts or bigrams
-        for bad in ["াম", "েই", "িছিলা", "িস", "ুর", "োনটার", "ফলিিংস", "🥵", "।"] {
+        for bad in ["াম", "েই", "িছিলা", "িস", "ুর", "োনটার", "ফলিিংস", "🥵", "।"]
+        {
             learner.observe_and_learn(bad, &trie);
             learner.observe_committed_pair("ভালো", bad);
             learner.observe_committed_pair(bad, "ভালো");
