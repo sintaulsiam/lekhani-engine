@@ -692,6 +692,7 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("shokto", "শক্ত"),
     ("tok", "টক"),
     ("nonta", "নোনতা"),
+    ("bash", "বাঁশ"),
     ("bashi", "বাসি"),
     ("kacha", "কাঁচা"),
     ("chhera", "ছেঁড়া"),
