@@ -42,6 +42,73 @@ fn default_threshold() -> u32 {
     3
 }
 
+/// Returns true for Bengali dependent vowel signs (kars), virama (hasanta), and combining marks
+/// that cannot legally start a standalone word.
+fn is_bengali_dependent_sign(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0981}'..='\u{0983}' // chandrabindu, anusvara, visarga
+            | '\u{09BC}'        // nukta
+            | '\u{09BE}'..='\u{09CC}' // vowel signs (kars)
+            | '\u{09CD}'        // virama (hasanta)
+            | '\u{09D7}'        // au length mark
+    )
+}
+
+/// Returns true if a Bengali string contains two consecutive dependent vowel signs (e.g. "ফলিিংস").
+fn has_consecutive_bengali_kars(s: &str) -> bool {
+    let mut prev_kar = false;
+    for c in s.chars() {
+        let is_kar = matches!(c, '\u{09BE}'..='\u{09CC}' | '\u{09D7}');
+        if is_kar && prev_kar {
+            return true;
+        }
+        prev_kar = is_kar;
+    }
+    false
+}
+
+fn is_sentence_break_char(c: char) -> bool {
+    matches!(c, '।' | '॥' | '.' | '?' | '!' | ',' | ';' | ':')
+}
+
+fn strip_edge_punctuation(s: &str) -> &str {
+    s.trim().trim_matches(|c: char| {
+        c.is_ascii_punctuation()
+            || matches!(c, '।' | '॥' | '—' | '–' | '‘' | '’' | '“' | '”' | '…' | ',' | '?' | '!')
+    })
+}
+
+fn is_valid_learner_token(s: &str) -> bool {
+    let clean = s.trim();
+    if clean.is_empty() || clean.contains(char::is_whitespace) {
+        return false;
+    }
+    if clean.chars().count() < 2 {
+        return false;
+    }
+    // Reject orphan stems/fragments that begin with a dependent Bengali sign or virama
+    if let Some(first) = clean.chars().next() {
+        if is_bengali_dependent_sign(first) {
+            return false;
+        }
+    }
+    // Reject corrupted double-kar typos (e.g. "ফলিিংস")
+    if has_consecutive_bengali_kars(clean) {
+        return false;
+    }
+    // Must contain at least one letter or digit (filters pure emojis & punctuation)
+    clean.chars().any(|c| {
+        c.is_alphanumeric()
+            || matches!(c, '\u{0985}'..='\u{09B9}' | '\u{09DC}'..='\u{09DF}' | '\u{09CE}')
+    })
+}
+
+/// Returns true when both inputs are non-ASCII Bengali and `cand` is strictly a completion of `raw`.
+fn is_bengali_prefix_completion(raw: &str, cand: &str) -> bool {
+    !raw.is_ascii() && !cand.is_ascii() && raw != cand && cand.starts_with(raw)
+}
+
 impl Default for AutonomousLearner {
     fn default() -> Self {
         Self::new()
@@ -72,9 +139,34 @@ impl AutonomousLearner {
 
     /// Record a committed word pair transition to personalize future ranking
     pub fn observe_committed_pair(&mut self, prev_word: &str, current_word: &str) {
-        let clean_prev = prev_word.trim();
-        let clean_curr = current_word.trim();
-        if clean_prev.is_empty() || clean_curr.is_empty() || clean_prev == clean_curr {
+        let raw_prev = prev_word.trim();
+        // Break bigram chain across sentence/clause punctuation
+        if raw_prev.chars().last().is_some_and(is_sentence_break_char) {
+            let last_curr = current_word
+                .split_whitespace()
+                .map(strip_edge_punctuation)
+                .filter(|t| is_valid_learner_token(t))
+                .last();
+            if let Some(c) = last_curr {
+                self.last_committed_word = Some(c.to_string());
+            }
+            return;
+        }
+        // Take the last word of prev and first word of current if either is a multi-word phrase
+        let clean_prev = raw_prev
+            .split_whitespace()
+            .last()
+            .map(strip_edge_punctuation)
+            .unwrap_or("");
+        let clean_curr = current_word
+            .split_whitespace()
+            .next()
+            .map(strip_edge_punctuation)
+            .unwrap_or("");
+        if !is_valid_learner_token(clean_prev)
+            || !is_valid_learner_token(clean_curr)
+            || clean_prev == clean_curr
+        {
             return;
         }
         let total_len = clean_prev.len() + 1 + clean_curr.len();
@@ -143,10 +235,14 @@ impl AutonomousLearner {
         if clean_buf.is_empty() || clean_cand.is_empty() {
             return;
         }
-        // Never allow verbatim Latin selections or Latin words to overwrite phonetic mappings
+        // Never allow verbatim Latin selections or invalid Bengali orthography to poison memory
         if clean_buf.eq_ignore_ascii_case(clean_cand)
             || (clean_cand.is_ascii() && !clean_buf.is_empty())
+            || has_consecutive_bengali_kars(clean_cand)
         {
+            return;
+        }
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
             return;
         }
         self.candidate_memory
@@ -174,10 +270,14 @@ impl AutonomousLearner {
             return;
         }
 
-        // Never allow verbatim Latin selections or Latin words to overwrite phonetic mappings
+        // Never allow verbatim Latin selections or invalid Bengali orthography to poison memory
         if clean_buf.eq_ignore_ascii_case(clean_cand)
             || (clean_cand.is_ascii() && !clean_buf.is_empty())
+            || has_consecutive_bengali_kars(clean_cand)
         {
+            return;
+        }
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
             return;
         }
 
@@ -209,7 +309,12 @@ impl AutonomousLearner {
             || clean_cand.is_empty()
             || clean_raw == clean_cand
             || clean_cand.is_ascii()
+            || has_consecutive_bengali_kars(clean_cand)
+            || is_bengali_prefix_completion(&clean_raw, clean_cand)
         {
+            return;
+        }
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
             return;
         }
         self.input_error_map
@@ -240,7 +345,12 @@ impl AutonomousLearner {
             || clean_cand.is_empty()
             || clean_raw == clean_cand
             || clean_cand.is_ascii()
+            || has_consecutive_bengali_kars(clean_cand)
+            || is_bengali_prefix_completion(&clean_raw, clean_cand)
         {
+            return;
+        }
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
             return;
         }
 
@@ -446,34 +556,35 @@ impl AutonomousLearner {
 
     /// Process a committed word and auto-learn new intact vocabulary (without storing broken stems)
     pub fn observe_and_learn(&mut self, committed_word: &str, trie: &PrefixTrie) -> Vec<String> {
-        let clean = committed_word.trim();
         let mut newly_learned = Vec::new();
+        for raw_tok in committed_word.split_whitespace() {
+            let clean = strip_edge_punctuation(raw_tok);
+            // Only learn valid Bengali non-trivial intact terms
+            if clean.is_ascii() || !is_valid_learner_token(clean) {
+                continue;
+            }
 
-        // Only learn valid Bengali non-trivial intact terms
-        if clean.chars().count() < 2 || clean.is_ascii() {
-            return newly_learned;
-        }
+            let word = clean.to_string();
+            if self.learned_words.contains(&word) || self.custom_user_words.contains(&word) {
+                let count = self.observed_counts.entry(word).or_insert(0);
+                *count = (*count + 1).min(10000);
+                self.dirty = true;
+                continue;
+            }
 
-        let word = clean.to_string();
-        if self.learned_words.contains(&word) || self.custom_user_words.contains(&word) {
-            let count = self.observed_counts.entry(word).or_insert(0);
-            *count = (*count + 1).min(10000);
+            let count = self.observed_counts.entry(word.clone()).or_insert(0);
+            *count += 1;
             self.dirty = true;
-            return newly_learned;
-        }
 
-        let count = self.observed_counts.entry(word.clone()).or_insert(0);
-        *count += 1;
-        self.dirty = true;
-
-        if *count >= self.auto_learn_threshold
-            && !trie.contains_exact(&word)
-            && is_valid_bengali_orthography(&word)
-            && !is_probable_spelling_mistake(&word, trie)
-        {
-            self.learned_words.insert(word.clone());
-            self.dirty = true;
-            newly_learned.push(word);
+            if *count >= self.auto_learn_threshold
+                && !trie.contains_exact(&word)
+                && is_valid_bengali_orthography(&word)
+                && !is_probable_spelling_mistake(&word, trie)
+            {
+                self.learned_words.insert(word.clone());
+                self.dirty = true;
+                newly_learned.push(word);
+            }
         }
 
         if self.observed_counts.len() > 4200 {
@@ -1351,5 +1462,52 @@ mod tests {
             None,
             "Decayed entry must be pruned"
         );
+    }
+
+    #[test]
+    fn test_real_backup_sanitization_regressions() {
+        let mut learner = AutonomousLearner::new();
+        let trie = PrefixTrie::new();
+
+        // 1. Orphan fragments & leading-kar tokens must never enter observed_counts or bigrams
+        for bad in ["াম", "েই", "িছিলা", "িস", "ুর", "োনটার", "ফলিিংস", "🥵", "।"] {
+            learner.observe_and_learn(bad, &trie);
+            learner.observe_committed_pair("ভালো", bad);
+            learner.observe_committed_pair(bad, "ভালো");
+        }
+        assert!(learner.observed_counts.is_empty());
+        assert!(learner.user_bigrams.is_empty());
+
+        // 2. Sentence punctuation breaks bigram chains
+        learner.observe_committed_pair("না।", "বলে");
+        learner.observe_committed_pair("হুম।", "মেয়েরা");
+        learner.observe_committed_pair("কেমন,", "কি");
+        assert!(learner.user_bigrams.is_empty());
+
+        // 3. Multi-word phrase splits cleanly into individual words
+        learner.observe_and_learn("ঠিক আছে", &trie);
+        assert!(learner.observed_counts.contains_key("ঠিক"));
+        assert!(learner.observed_counts.contains_key("আছে"));
+        assert!(!learner.observed_counts.contains_key("ঠিক আছে"));
+
+        // 4. Invalid double-kar typo & Bengali prefix completions must not poison input_error_map
+        learner.record_input_error_direct("fleeings", "ফলিিংস");
+        learner.record_input_error_direct("সম্পর", "সম্পর্ক");
+        learner.record_input_error_direct("সমস", "সমস্যা");
+        assert!(learner.input_error_map.is_empty());
+
+        // 5. Single accidental tap must not lock in under thresholded API
+        learner.record_candidate_selection("tai", "টাই");
+        learner.record_input_error("tai", "টাই");
+        assert!(!learner.candidate_memory.contains_key("tai"));
+        assert!(!learner.input_error_map.contains_key("tai"));
+        assert_eq!(learner.candidate_selection_counts.get("tai\tটাই"), Some(&1));
+        assert_eq!(learner.input_error_counts.get("tai\tটাই"), Some(&1));
+
+        // 2nd intentional selection locks it in
+        learner.record_candidate_selection("tai", "টাই");
+        learner.record_input_error("tai", "টাই");
+        assert_eq!(learner.candidate_memory.get("tai"), Some(&"টাই".to_string()));
+        assert_eq!(learner.input_error_map.get("tai"), Some(&"টাই".to_string()));
     }
 }
