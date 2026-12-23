@@ -406,7 +406,6 @@ pub const CORE_AUTOCORRECT: &[(&str, &str)] = &[
     ("dosh", "দোষ"),
     ("bacao", "বাঁচাও"),
     ("bachao", "বাঁচাও"),
-    ("kando", "কাণ্ড"),
     ("barota", "বারটা"),
     ("bhalobasha", "ভালোবাসা"),
     ("bhalobashi", "ভালোবাসি"),
