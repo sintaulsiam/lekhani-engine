@@ -601,7 +601,16 @@ fn resolve_phonetic_token(
         "kh" => ("খ", "খ", &["খ"][..]),
         "g" => ("গ", "গ", &["গ"][..]),
         "gh" => ("ঘ", "ঘ", &["ঘ"][..]),
-        "c" | "ch" => ("চ", "চ", &["চ", "ছ"][..]),
+        "c" | "ch" => {
+            let after_c = _prev_tok.is_some_and(
+                |pt| matches!(&pt.kind, TokenKind::Phonetic(p) if matches!(p.as_str(), "c" | "ch")),
+            );
+            if after_c && lock_count == 0 {
+                ("ছ", "ছ", &["ছ", "চ"][..])
+            } else {
+                ("চ", "চ", &["চ", "ছ"][..])
+            }
+        }
         "chh" => ("ছ", "ছ", &["ছ"][..]),
         "j" => {
             if lock_count == 1 {
@@ -799,7 +808,8 @@ fn resolve_phonetic_token(
     }
 
     if (tok == "c" || tok == "ch") && lock_count == 0 {
-        branches.push((vec![make_unit("ছ")], 1));
+        let alt_c = if c_active == "ছ" { "চ" } else { "ছ" };
+        branches.push((vec![make_unit(alt_c)], 1));
     }
 
     if tok == "c" && lock_count == 0 {
