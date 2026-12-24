@@ -15,7 +15,8 @@ pub mod stage2;
 pub use exact::exact;
 pub use helpers::{
     build_licit_conjunct_variant, expand_lps_shift_shortcuts, has_lps_explicit_operator,
-    is_lps_chip_class_aligned, lps_ortho_alts, should_hide_synthetic_exact,
+    has_unjoined_double_consonant, is_colloquial_ch_verb_stem, is_lps_chip_class_aligned,
+    lps_ortho_alts, should_hide_synthetic_exact,
 };
 pub use stage0::{tokenize_stage0, LpsWarning, Stage0Result, Stage0Token, TokenKind};
 pub use stage1::{expand_stage1, PronunciationUnit, Stage1Path};

@@ -258,4 +258,35 @@ mod tests {
         assert!(!should_hide_synthetic_exact(false, "kan'd"));
         assert!(!should_hide_synthetic_exact(true, "kand"));
     }
+
+    #[test]
+    fn test_unjoined_double_and_colloquial_stem_helpers() {
+        assert!(has_unjoined_double_consonant("দিছছি"));
+        assert!(has_unjoined_double_consonant("সততো"));
+        assert!(has_unjoined_double_consonant("ডাববা"));
+        assert!(!has_unjoined_double_consonant("দিচ্ছি"));
+        assert!(!has_unjoined_double_consonant("ছারা"));
+        assert!(is_colloquial_ch_verb_stem("bol"));
+        assert!(is_colloquial_ch_verb_stem("par"));
+        assert!(!is_colloquial_ch_verb_stem("gl"));
+        assert!(!is_colloquial_ch_verb_stem("glas"));
+    }
+}
+
+/// Returns `true` if `word` contains an unjoined doubled Bengali consonant pair
+/// (such as `ছছ`, `চচ`, `তত`, `টট`, `দদ`, `বব`, etc.) typically emitted as
+/// stemmer or beam artifacts when a verified conjunct word exists in the trie.
+pub fn has_unjoined_double_consonant(word: &str) -> bool {
+    const UNJOINED_DOUBLES: [&str; 29] = [
+        "চচ", "ছছ", "ছচ", "চছ", "তত", "টট", "ডড", "দদ", "ধধ", "থথ", "ঠঠ", "ঢঢ", "কক", "খখ", "গগ",
+        "ঘঘ", "পপ", "ফফ", "বব", "ভভ", "লল", "মম", "নন", "ণণ", "জজ", "ঝঝ", "সস", "শশ", "ষষ",
+    ];
+    UNJOINED_DOUBLES.iter().any(|p| word.contains(p))
+}
+
+/// Returns `true` if a stripped Latin stem is eligible for Banglish colloquial
+/// `s -> ছ` verb expansion (`-si`/`-so`/`-se` -> `-ছি`/`-ছো`/`-ছে`).
+/// Excludes short stems and stems ending in `s` (e.g. `glasse` -> `glas` + `se`).
+pub fn is_colloquial_ch_verb_stem(stem: &str) -> bool {
+    stem.len() >= 3 && !stem.ends_with('s')
 }
