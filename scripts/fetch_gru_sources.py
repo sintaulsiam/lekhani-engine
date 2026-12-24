@@ -99,13 +99,13 @@ def main() -> int:
     sources = [
         # Chat / conversational (45% target weight in build_gru_corpus.py)
         ("chat", "spedrox-sac/bengali_chat_conv", None, "train", ("Question", "Answer", "question", "answer"), 1.0),
-        ("chat", "Sajib-006/bensyc", None, "train", ("text", "prompt", "response", "input", "output", "bengali"), 1.0),
+        ("chat", "Sajib-006/bensyc", "binary", "train", ("text", "prompt", "response", "input", "output", "bengali"), 1.0),
         # Literature / prose (25% target weight)
         ("literature", "ai4bharat/samanantar", "bn", "train", ("tgt", "bn", "translation", "text"), 0.75),
         # Wikipedia / general knowledge (20% target weight)
         ("wiki", "ai4bharat/BPCC", "bpcc-h-wiki", "train", ("tgt", "bn", "text"), 0.6),
         # News / web (10% target weight — heavily capped to prevent news/municipal bias)
-        ("news", "ai4bharat/IndicCorpV2", "bn", "train", ("text", "sentence"), 0.3),
+        ("news", "ai4bharat/IndicCorpV2", "indiccorp_v2", "ben_Beng", ("text", "sentence"), 0.3),
     ]
 
     totals: dict[str, int] = {}
