@@ -39,23 +39,23 @@ pub fn compute_neural_alpha(
     }
     if !word_boundary {
         // Mid-word mode: N-gram dominates, neural adds minimal diversity.
-        return 0.2;
+        return 0.15;
     }
-    // After a word boundary:
+    // After a word boundary (conservative ceiling so biased GRU mode tokens never hijack Slot 0):
     if ngram_top_log_prob < -3.0 {
-        // N-gram has no real data for this context → let neural contribute more.
-        return 0.65;
+        // N-gram has weak data for this context → allow moderate neural contribution.
+        return 0.30;
     }
     if ngram_top_log_prob < -2.0 {
-        // N-gram is uncertain → blend more equally.
-        return 0.5;
+        // N-gram is uncertain → gentle neural boost.
+        return 0.25;
     }
     if ngram_top_log_prob > -0.5 {
         // N-gram is very confident → keep it dominant, minimal neural noise.
-        return 0.15;
+        return 0.10;
     }
     // Default: N-gram moderately confident.
-    0.35
+    0.20
 }
 
 /// Asynchronous Semantic Predictor wrapping GRU model and BPE vocabulary
@@ -174,11 +174,14 @@ impl NeuralContextPredictor {
             .iter()
             .map(|c| c.log_prob)
             .fold(0.0f32, |m, v| m.min(v))
-            - 2.0;
+            - 0.5;
 
         for (rank, ng) in ngram_candidates.iter().enumerate() {
             let ng_score = -0.3 * (rank as f32);
-            scores.insert(ng.as_str(), (1.0 - alpha) * ng_score + alpha * min_neural);
+            scores.insert(
+                ng.as_str(),
+                (1.0 - alpha) * ng_score + alpha * (min_neural + 0.5),
+            );
             if seen.insert(ng.as_str()) {
                 ordered_candidates.push(ng.clone());
             }
@@ -187,9 +190,11 @@ impl NeuralContextPredictor {
         for (rank, nc) in neural_candidates.iter().enumerate() {
             let w = nc.word.as_str();
             if let Some(existing) = scores.get_mut(w) {
-                *existing += alpha * (nc.log_prob - min_neural);
+                // Consensus match: reward overlap cleanly without penalizing non-overlapping N-grams.
+                *existing += alpha * (nc.log_prob - min_neural).max(0.0);
             } else {
-                let ng_penalty = -0.5 - 0.5 * (rank as f32);
+                // Neural-only candidate starts behind top N-gram ranks unless alpha is explicitly high.
+                let ng_penalty = -0.75 - 0.45 * (rank as f32);
                 scores.insert(w, (1.0 - alpha) * ng_penalty + alpha * nc.log_prob);
                 if seen.insert(w) {
                     ordered_candidates.push(nc.word.clone());
@@ -234,15 +239,16 @@ mod tests {
             },
         ];
 
-        // Active typing: N-gram dominant (alpha = 0.2)
+        // Active typing: N-gram dominant (alpha = 0.2) — neural-only candidate sits behind N-grams
         let blended_active = predictor.blend_candidates(&ngrams, &neurals, 0.2);
         assert_eq!(blended_active[0], "যাব");
-        assert_eq!(blended_active[1], "আসব");
+        assert_eq!(blended_active[1], "খাব");
+        assert_eq!(blended_active[2], "আসব");
 
-        // Spacebar pause: Neural dominant (alpha = 0.6)
+        // Spacebar pause (alpha = 0.6): consensus match "যাব" leads; strong neural-only "আসব" beats low N-gram "খাব"
         let blended_pause = predictor.blend_candidates(&ngrams, &neurals, 0.6);
-        assert_eq!(blended_pause[0], "আসব");
-        assert_eq!(blended_pause[1], "যাব");
+        assert_eq!(blended_pause[0], "যাব");
+        assert_eq!(blended_pause[1], "আসব");
     }
 
     #[test]
@@ -252,21 +258,47 @@ mod tests {
         assert_eq!(compute_neural_alpha(-2.0, true, 1), 0.1);
 
         // Mid-word → N-gram dominant
-        assert_eq!(compute_neural_alpha(-3.5, false, 5), 0.2);
+        assert_eq!(compute_neural_alpha(-3.5, false, 5), 0.15);
 
-        // N-gram has no data (very negative log-prob) → neural gets more weight
-        assert!(compute_neural_alpha(-4.0, true, 3) >= 0.6);
+        // N-gram has weak data (very negative log-prob) → moderate neural weight, capped at 0.30
+        let weak = compute_neural_alpha(-4.0, true, 3);
+        assert!(
+            (0.25..=0.30).contains(&weak),
+            "Expected bounded neural alpha <= 0.30, got {}",
+            weak
+        );
 
         // N-gram highly confident → minimal neural
-        assert!(compute_neural_alpha(-0.1, true, 4) <= 0.2);
+        assert!(compute_neural_alpha(-0.1, true, 4) <= 0.15);
 
-        // N-gram uncertain → balanced
+        // N-gram uncertain → gentle boost
         let alpha = compute_neural_alpha(-2.5, true, 4);
         assert!(
-            (0.4..=0.6).contains(&alpha),
-            "Expected balanced alpha, got {}",
+            (0.20..=0.30).contains(&alpha),
+            "Expected conservative alpha, got {}",
             alpha
         );
+    }
+
+    #[test]
+    fn test_neural_only_token_does_not_hijack_slot0_at_default_alpha() {
+        let vocab = Arc::new(BpeVocabulary::from_tokens(vec![
+            "কি".into(),
+            "ঢাকা".into(),
+            "এবং".into(),
+            "নাগর".into(),
+        ]));
+        let model = Arc::new(MicroGruModel::new(vocab.len(), 8, 8));
+        let predictor = NeuralContextPredictor::new(model, vocab);
+
+        let ngrams = vec!["ঢাকা".to_string(), "এবং".to_string(), "না".to_string()];
+        let neurals = vec![NeuralCandidate {
+            word: "নাগর".into(),
+            log_prob: -0.1,
+        }];
+
+        let blended = predictor.blend_candidates(&ngrams, &neurals, 0.30);
+        assert_eq!(blended[0], "ঢাকা");
     }
 
     #[test]
