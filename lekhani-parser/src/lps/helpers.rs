@@ -177,6 +177,23 @@ pub fn build_licit_conjunct_variant(
     Some(conj)
 }
 
+/// Returns `true` if `input` contains any explicit LPS disambiguation operator
+/// (`-`, `` ` ``, `'`, `+`, `^`, `\`).
+#[inline]
+pub fn has_lps_explicit_operator(input: &str) -> bool {
+    input
+        .bytes()
+        .any(|b| matches!(b, b'-' | b'`' | b'\'' | b'+' | b'^' | b'\\'))
+}
+
+/// Returns `true` when the raw Latin buffer should be hidden from candidate lists because
+/// it contains synthetic `exact()` operators introduced by a chip/Alt edit or backspace
+/// rather than typed directly by the user.
+#[inline]
+pub fn should_hide_synthetic_exact(from_chip: bool, input: &str) -> bool {
+    from_chip && has_lps_explicit_operator(input)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,5 +247,15 @@ mod tests {
         );
         assert_eq!(build_licit_conjunct_variant(&kand, 0, "ড"), None);
         assert_eq!(build_licit_conjunct_variant(&kand, 3, "া"), None);
+    }
+
+    #[test]
+    fn test_synthetic_exact_helpers() {
+        assert!(has_lps_explicit_operator("kan'd"));
+        assert!(has_lps_explicit_operator("kan'+d"));
+        assert!(!has_lps_explicit_operator("kand"));
+        assert!(should_hide_synthetic_exact(true, "kan'd"));
+        assert!(!should_hide_synthetic_exact(false, "kan'd"));
+        assert!(!should_hide_synthetic_exact(true, "kand"));
     }
 }
