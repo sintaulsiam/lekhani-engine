@@ -491,7 +491,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("   └─ ✓ Lexicon Integrity Verified.");
 
-    let train_path = PathBuf::from("data/eval/bn.translit.sampled.train.tsv");
+    let mut args = std::env::args().skip(1);
+    let mut train_path = PathBuf::from("data/eval/bn.translit.sampled.train.tsv");
+    let mut out_path = PathBuf::from("data/dictionaries/pragyan_unit_lm.bin");
+    let mut min_count: f32 = 3.0;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--input" => {
+                if let Some(v) = args.next() {
+                    train_path = PathBuf::from(v);
+                }
+            }
+            "--output" => {
+                if let Some(v) = args.next() {
+                    out_path = PathBuf::from(v);
+                }
+            }
+            "--min-count" => {
+                if let Some(v) = args.next() {
+                    if let Ok(parsed) = v.parse::<f32>() {
+                        min_count = parsed;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     println!(
         "\n2. Loading Training Dataset (Filters OFF): {:?}",
         train_path
@@ -557,8 +582,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vocab.id_to_unit.len()
     );
 
-    println!("\n5. Training Compact Joint Unit LM (Order 4, Min Count = 3.0)...");
-    let lm = JointUnitLM::train(&type_level_seqs, vocab, 4, 3.0);
+    println!(
+        "\n5. Training Compact Joint Unit LM (Order 4, Min Count = {:.1})...",
+        min_count
+    );
+    let lm = JointUnitLM::train(&type_level_seqs, vocab, 4, min_count);
 
     let serialized = bincode::serialize(&lm)?;
     let size_mb = serialized.len() as f64 / 1024.0 / 1024.0;
@@ -568,7 +596,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         serialized.len()
     );
 
-    let out_path = PathBuf::from("data/dictionaries/pragyan_unit_lm.bin");
     let mut out_file = File::create(&out_path)?;
     out_file.write_all(&serialized)?;
     println!("   └─ ✓ Saved production model to {:?}", out_path);

@@ -22,6 +22,7 @@ data/corpus/*.raw
 data/corpus/*.tsv
 data/corpus/gru_raw/
 data/corpus/gru_clean/
+data/corpus/master/
 !data/corpus/llm_banglish_seed.tsv
 data/eval/train_alignments.tsv
 data/eval/*.bin
