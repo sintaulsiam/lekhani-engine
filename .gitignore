@@ -27,3 +27,4 @@ data/corpus/master/
 data/eval/train_alignments.tsv
 data/eval/*.bin
 
+*.mmap.bin
