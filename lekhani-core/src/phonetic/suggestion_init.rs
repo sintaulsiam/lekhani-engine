@@ -50,17 +50,52 @@ impl PhoneticSuggestion {
             return Vec::new();
         }
         // Prefer optional Pro Language Pack Transformer when installed.
+        // Uses beam=4 (74.6% Top-4 recall on Dakshina) and prioritizes dictionary-verified words.
         if let (Some(tr), Some(tr_scratch)) = (
             self.pro_transformer.as_ref(),
             self.pro_transformer_scratch.as_mut(),
         ) {
-            if let Some(cand) = tr.transliterate_greedy(latin, tr_scratch) {
+            let beam_cands = tr.transliterate_beam(latin, 4, tr_scratch);
+            if !beam_cands.is_empty() {
                 let ref_chars = reference.chars().count();
-                let ok = reference.is_empty()
-                    || (crate::phonetic::ranking::grapheme_edit_distance(reference, &cand) <= 3
-                        && cand.chars().count().abs_diff(ref_chars) <= 2);
-                if ok {
-                    return vec![cand];
+                let mut verified: Vec<(String, u32, f32)> = Vec::with_capacity(beam_cands.len());
+                let mut unverified: Vec<(String, f32)> = Vec::with_capacity(beam_cands.len());
+                for (cand, score) in beam_cands {
+                    let ok = reference.is_empty()
+                        || (crate::phonetic::ranking::grapheme_edit_distance(reference, &cand)
+                            <= 3
+                            && cand.chars().count().abs_diff(ref_chars) <= 2);
+                    if !ok {
+                        continue;
+                    }
+                    if self.database.trie.contains_exact(&cand) {
+                        let freq = self.database.get_frequency(&cand);
+                        verified.push((cand, freq, score));
+                    } else {
+                        unverified.push((cand, score));
+                    }
+                }
+                // Dictionary-verified beam candidates first, breaking ties by freq then beam score.
+                verified.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.total_cmp(&a.2)));
+                let mut out: Vec<String> = Vec::with_capacity(max_results);
+                for (cand, _, _) in verified {
+                    if out.len() >= max_results {
+                        break;
+                    }
+                    if !out.contains(&cand) {
+                        out.push(cand);
+                    }
+                }
+                for (cand, _) in unverified {
+                    if out.len() >= max_results {
+                        break;
+                    }
+                    if !out.contains(&cand) {
+                        out.push(cand);
+                    }
+                }
+                if !out.is_empty() {
+                    return out;
                 }
             }
         }

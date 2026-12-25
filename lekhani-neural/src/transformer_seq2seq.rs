@@ -926,6 +926,169 @@ impl TransformerTransliterator {
             Some(decoded)
         }
     }
+
+    /// Beam-search autoregressive transliteration returning `(text, length_normalized_score)`
+    /// sorted best-first. Encodes the input once and shares encoder cross-attention KV cache.
+    pub fn transliterate_beam(
+        &self,
+        latin: &str,
+        beam_width: usize,
+        scratch: &mut TransformerScratch,
+    ) -> Vec<(String, f32)> {
+        if latin.is_empty() || beam_width == 0 {
+            return Vec::new();
+        }
+        if beam_width == 1 {
+            return self
+                .transliterate_greedy(latin, scratch)
+                .map(|s| vec![(s, 0.0)])
+                .unwrap_or_default();
+        }
+
+        let mut src_ids = self.src_vocab.encode_str_with_eos(latin);
+        if src_ids.len() > self.config.max_seq_len {
+            src_ids.truncate(self.config.max_seq_len);
+        }
+        let src_len = self.encode_into(&src_ids, scratch);
+        let d = self.config.d_model;
+        let n_dec = self.config.n_dec_layers;
+        let max_out = (latin.len() * 3 + 4).min(self.config.max_seq_len);
+        let step_buf = max_out * d;
+
+        #[derive(Clone)]
+        struct BeamHyp {
+            tokens: Vec<u32>,
+            log_prob: f32,
+            finished: bool,
+            dec_k: Vec<Vec<f32>>,
+            dec_v: Vec<Vec<f32>>,
+        }
+
+        let mut beams: Vec<BeamHyp> = Vec::with_capacity(beam_width);
+        beams.push(BeamHyp {
+            tokens: vec![BOS_ID],
+            log_prob: 0.0,
+            finished: false,
+            dec_k: (0..n_dec).map(|_| vec![0.0; step_buf]).collect(),
+            dec_v: (0..n_dec).map(|_| vec![0.0; step_buf]).collect(),
+        });
+
+        let mut log_probs = vec![0.0f32; self.config.tgt_vocab_size];
+
+        for step in 0..max_out {
+            if beams.iter().all(|b| b.finished) {
+                break;
+            }
+            let mut next_candidates: Vec<(usize, u32, f32, bool)> =
+                Vec::with_capacity(beam_width * beam_width);
+
+            for b_idx in 0..beams.len() {
+                if beams[b_idx].finished {
+                    next_candidates.push((b_idx, EOS_ID, beams[b_idx].log_prob, true));
+                    continue;
+                }
+                // Restore beam's KV cache for positions 0..step
+                if step > 0 {
+                    let prefix = step * d;
+                    for l_idx in 0..n_dec {
+                        scratch.dec_k_cache[l_idx][..prefix]
+                            .copy_from_slice(&beams[b_idx].dec_k[l_idx][..prefix]);
+                        scratch.dec_v_cache[l_idx][..prefix]
+                            .copy_from_slice(&beams[b_idx].dec_v[l_idx][..prefix]);
+                    }
+                }
+                let prev_tok = *beams[b_idx].tokens.last().unwrap_or(&BOS_ID);
+                let parent_lp = beams[b_idx].log_prob;
+                self.decode_step_into(prev_tok, step, src_len, scratch);
+
+                // Compute log-softmax into `log_probs`
+                let mut max_v = f32::NEG_INFINITY;
+                for (id, &val) in scratch.logits.iter().enumerate() {
+                    if id == 0 || id == BOS_ID as usize {
+                        continue;
+                    }
+                    if val > max_v {
+                        max_v = val;
+                    }
+                }
+                let mut sum_exp = 0.0f32;
+                for (id, &val) in scratch.logits.iter().enumerate() {
+                    if id == 0 || id == BOS_ID as usize {
+                        continue;
+                    }
+                    sum_exp += (val - max_v).exp();
+                }
+                let log_z = max_v + sum_exp.ln();
+                for (id, &val) in scratch.logits.iter().enumerate() {
+                    log_probs[id] = if id == 0 || id == BOS_ID as usize {
+                        f32::NEG_INFINITY
+                    } else {
+                        val - log_z
+                    };
+                }
+
+                // Keep top `beam_width` token extensions for this beam
+                let mut top_toks: Vec<(u32, f32)> = Vec::with_capacity(beam_width);
+                for (id, &lp) in log_probs.iter().enumerate() {
+                    if lp == f32::NEG_INFINITY {
+                        continue;
+                    }
+                    if top_toks.len() < beam_width {
+                        top_toks.push((id as u32, lp));
+                        top_toks.sort_by(|a, b| b.1.total_cmp(&a.1));
+                    } else if lp > top_toks[beam_width - 1].1 {
+                        top_toks[beam_width - 1] = (id as u32, lp);
+                        top_toks.sort_by(|a, b| b.1.total_cmp(&a.1));
+                    }
+                }
+                for (tok, lp) in top_toks {
+                    next_candidates.push((b_idx, tok, parent_lp + lp, tok == EOS_ID));
+                }
+
+                // Persist newly written KV slice for `step` back into parent beam
+                let s_off = step * d;
+                let e_off = (step + 1) * d;
+                if e_off <= step_buf {
+                    for l_idx in 0..n_dec {
+                        beams[b_idx].dec_k[l_idx][s_off..e_off]
+                            .copy_from_slice(&scratch.dec_k_cache[l_idx][s_off..e_off]);
+                        beams[b_idx].dec_v[l_idx][s_off..e_off]
+                            .copy_from_slice(&scratch.dec_v_cache[l_idx][s_off..e_off]);
+                    }
+                }
+            }
+
+            next_candidates.sort_by(|a, b| b.2.total_cmp(&a.2));
+            next_candidates.truncate(beam_width);
+
+            let mut new_beams = Vec::with_capacity(next_candidates.len());
+            for (b_idx, tok, lp, fin) in next_candidates {
+                let mut child = beams[b_idx].clone();
+                if !beams[b_idx].finished && tok != EOS_ID {
+                    child.tokens.push(tok);
+                }
+                child.log_prob = lp;
+                child.finished = fin;
+                new_beams.push(child);
+            }
+            beams = new_beams;
+        }
+
+        let mut results: Vec<(String, f32)> = Vec::with_capacity(beams.len());
+        for beam in beams {
+            let text = self.tgt_vocab.decode_str(&beam.tokens[1..]);
+            if text.is_empty() {
+                continue;
+            }
+            let norm_len = (beam.tokens.len().saturating_sub(1).max(1)) as f32;
+            let norm_score = beam.log_prob / norm_len.powf(0.6);
+            if !results.iter().any(|(t, _)| t == &text) {
+                results.push((text, norm_score));
+            }
+        }
+        results.sort_by(|a, b| b.1.total_cmp(&a.1));
+        results
+    }
 }
 
 #[cfg(test)]
@@ -1050,6 +1213,11 @@ mod tests {
         assert!(out.is_some());
         let s = out.unwrap();
         assert!(s.chars().all(|c| c == 'ক'), "unexpected output: {}", s);
+
+        let beam = model.transliterate_beam("abc", 3, &mut scratch);
+        assert!(!beam.is_empty(), "expected non-empty beam results");
+        assert!(model.transliterate_beam("", 3, &mut scratch).is_empty());
+        assert!(model.transliterate_beam("abc", 0, &mut scratch).is_empty());
     }
 
     #[test]

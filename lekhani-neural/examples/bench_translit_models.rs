@@ -96,5 +96,32 @@ fn main() {
             pairs.len(),
             pct(top1, pairs.len()),
         );
+
+        // 3. Transformer beam=4 (Top-1 and Top-4 recall)
+        let mut b_top1 = 0usize;
+        let mut b_top4 = 0usize;
+        let mut b_times = Vec::with_capacity(pairs.len());
+        for (bn, lat) in &pairs {
+            let t = Instant::now();
+            let cands = tr.transliterate_beam(lat, 4, &mut scratch);
+            b_times.push(t.elapsed().as_secs_f64() * 1000.0);
+            if cands.first().map(|(s, _)| s.as_str()) == Some(bn.as_str()) {
+                b_top1 += 1;
+            }
+            if cands.iter().take(4).any(|(s, _)| s == bn) {
+                b_top4 += 1;
+            }
+        }
+        b_times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let b_avg = b_times.iter().sum::<f64>() / b_times.len() as f64;
+        let b_p50 = b_times[b_times.len() / 2];
+        let b_p95 = b_times[(b_times.len() * 95) / 100];
+        println!(
+            "Transformer beam=4 (raw)   | Top-1={b_top1:>4}/{} ({:>5.2}%) | Top-4={b_top4:>4}/{} ({:>5.2}%) | avg={b_avg:.2} ms | p50={b_p50:.2} ms | p95={b_p95:.2} ms",
+            pairs.len(),
+            pct(b_top1, pairs.len()),
+            pairs.len(),
+            pct(b_top4, pairs.len()),
+        );
     }
 }
