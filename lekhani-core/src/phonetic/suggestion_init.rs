@@ -21,15 +21,50 @@ impl PhoneticSuggestion {
         }
     }
 
-    /// Reuses the loaded INT8 Seq2Seq transducer for OOV/colloquial fallback (shared by Avro and LPS)
-    /// without reloading weights or allocating new scratch buffers.
+    /// Load the optional Pro Language Pack Transformer (`LKTR` v1) from an explicit file path.
+    pub fn load_pro_transformer_from_path(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let model = lekhani_neural::TransformerTransliterator::from_file(path)?;
+        let scratch = model.create_scratch();
+        self.pro_transformer = Some(Arc::new(model));
+        self.pro_transformer_scratch = Some(scratch);
+        self.cache.clear();
+        Ok(())
+    }
+
+    /// Unload the optional Pro Language Pack Transformer and fall back to bundled Seq2Seq.
+    pub fn unload_pro_transformer(&mut self) {
+        self.pro_transformer = None;
+        self.pro_transformer_scratch = None;
+        self.cache.clear();
+    }
+
+    /// Reuses the loaded INT8 Pro Transformer (if installed) or bundled Seq2Seq transducer
+    /// for OOV/colloquial fallback (shared by Avro and LPS) without reloading weights.
     pub fn predict_seq2seq_oov(
         &mut self,
         latin: &str,
         reference: &str,
         max_results: usize,
     ) -> Vec<String> {
-        if latin.len() < 3 || latin.len() > 10 || !latin.is_ascii() || max_results == 0 {
+        if latin.len() < 3 || latin.len() > 16 || !latin.is_ascii() || max_results == 0 {
+            return Vec::new();
+        }
+        // Prefer optional Pro Language Pack Transformer when installed.
+        if let (Some(tr), Some(tr_scratch)) = (
+            self.pro_transformer.as_ref(),
+            self.pro_transformer_scratch.as_mut(),
+        ) {
+            if let Some(cand) = tr.transliterate_greedy(latin, tr_scratch) {
+                let ref_chars = reference.chars().count();
+                let ok = reference.is_empty()
+                    || (crate::phonetic::ranking::grapheme_edit_distance(reference, &cand) <= 3
+                        && cand.chars().count().abs_diff(ref_chars) <= 2);
+                if ok {
+                    return vec![cand];
+                }
+            }
+        }
+        if latin.len() > 10 {
             return Vec::new();
         }
         let (Some(s2s), Some(scratch)) = (self.seq2seq.as_ref(), self.seq2seq_scratch.as_mut())
@@ -90,6 +125,8 @@ impl PhoneticSuggestion {
             pragyan_engine: probe_pragyan_engine(),
             seq2seq: None,
             seq2seq_scratch: None,
+            pro_transformer: None,
+            pro_transformer_scratch: None,
             cache_generation: 0,
             last_computed_features: Vec::new(),
             last_computed_candidates: Vec::new(),
@@ -279,6 +316,8 @@ impl PhoneticSuggestion {
             pragyan_engine: probe_pragyan_engine(),
             seq2seq: None,
             seq2seq_scratch: None,
+            pro_transformer: None,
+            pro_transformer_scratch: None,
             cache_generation: 0,
             last_computed_features: Vec::new(),
             last_computed_candidates: Vec::new(),

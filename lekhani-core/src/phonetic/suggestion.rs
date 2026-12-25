@@ -114,6 +114,10 @@ pub struct PhoneticSuggestion {
     pub seq2seq: Option<Arc<lekhani_neural::Seq2SeqModel>>,
     /// Pre-allocated inference buffers for seq2seq (avoids per-call heap allocation)
     seq2seq_scratch: Option<lekhani_neural::InferenceScratch>,
+    /// Optional Pro Language Pack INT8 char-level Transformer (`LKTR` v1).
+    pub pro_transformer: Option<Arc<lekhani_neural::TransformerTransliterator>>,
+    /// Pre-allocated KV-cache workspace for `pro_transformer`.
+    pro_transformer_scratch: Option<lekhani_neural::TransformerScratch>,
     /// Generation number mirroring database.generation. When they diverge the
     /// local cache is stale and must be cleared before the next lookup.
     cache_generation: u64,
