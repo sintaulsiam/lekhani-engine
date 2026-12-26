@@ -88,7 +88,7 @@ pub struct MmapPragyanContexts {
 
 impl MmapPragyanContexts {
     const MAGIC: &'static [u8; 4] = b"PRGY";
-    const VERSION: u32 = 2;
+    const VERSION: u32 = 3; // v3 fixes interleaved level entries/trans offset layout bug
     const ENTRY_SIZE: usize = 24; // key_hash:u64, c_total:f32, t_unique:u16, trans_len:u16, trans_start:u32, _pad:u32
     const TRANS_SIZE: usize = 8; // unit_id:u16, _pad:u16, count:f32
 
@@ -145,7 +145,12 @@ impl MmapPragyanContexts {
             level_trans.push(trans);
         }
 
-        let mut f = std::fs::File::create(path)?;
+        let path_ref = path.as_ref();
+        // Write to a unique temp file and rename atomically so concurrent mmaps never SIGBUS.
+        static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_path = path_ref.with_extension(format!("mmap.{}.{}.tmp", std::process::id(), seq));
+        let mut f = std::fs::File::create(&tmp_path)?;
         f.write_all(Self::MAGIC)?;
         f.write_all(&Self::VERSION.to_le_bytes())?;
         f.write_all(&(order as u64).to_le_bytes())?;
@@ -155,7 +160,8 @@ impl MmapPragyanContexts {
             f.write_all(&e_off.to_le_bytes())?;
             f.write_all(&t_off.to_le_bytes())?;
         }
-        for entries in &level_entries {
+        // Write interleaved per level to match `entries_off` / `trans_off` cursor calculation exactly
+        for (entries, trans) in level_entries.iter().zip(level_trans.iter()) {
             for &(h, c_total, t_unique, t_len, t_start) in entries {
                 let mut rec = [0u8; Self::ENTRY_SIZE];
                 rec[0..8].copy_from_slice(&h.to_le_bytes());
@@ -165,8 +171,6 @@ impl MmapPragyanContexts {
                 rec[16..20].copy_from_slice(&t_start.to_le_bytes());
                 f.write_all(&rec)?;
             }
-        }
-        for trans in &level_trans {
             for &(uid, cnt) in trans {
                 let mut rec = [0u8; Self::TRANS_SIZE];
                 rec[0..2].copy_from_slice(&uid.to_le_bytes());
@@ -174,6 +178,9 @@ impl MmapPragyanContexts {
                 f.write_all(&rec)?;
             }
         }
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp_path, path_ref)?;
         Ok(())
     }
 
