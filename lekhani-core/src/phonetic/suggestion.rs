@@ -85,7 +85,7 @@ impl Default for PhoneticSuggestionConfig {
             enable_phrase_prediction: true,
             enable_dynamic_macros: true,
             auto_dari: true,
-            enable_bilingual_clitic: false,
+            enable_bilingual_clitic: true,
             strict_avro_mode: false,
             enable_pragyan: true,
             phonetic_grammar: PhoneticGrammar::default(),

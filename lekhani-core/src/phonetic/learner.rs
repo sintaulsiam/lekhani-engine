@@ -148,8 +148,7 @@ impl AutonomousLearner {
             let last_curr = current_word
                 .split_whitespace()
                 .map(strip_edge_punctuation)
-                .filter(|t| is_valid_learner_token(t))
-                .last();
+                .rfind(|t| is_valid_learner_token(t));
             if let Some(c) = last_curr {
                 self.last_committed_word = Some(c.to_string());
             }
