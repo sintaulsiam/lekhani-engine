@@ -180,3 +180,109 @@ where
     }
     out
 }
+
+/// Collapses repeated characters (3+ identical consecutive characters, ASCII case-insensitive)
+/// in expressive chat typing. E.g. `"haaa"` -> `"ha"`, `"oneeeek"` -> `"onek"`, `"plzzz"` -> `"plz"`.
+pub fn collapse_elongation(input: &str) -> Option<String> {
+    let chars: Vec<char> = input.chars().collect();
+    if chars.len() < 3 {
+        return None;
+    }
+
+    let mut has_elongation = false;
+    let mut collapsed = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        let mut count = 1;
+        while i + count < chars.len() && chars[i + count].eq_ignore_ascii_case(&ch) {
+            count += 1;
+        }
+
+        if count >= 3 {
+            has_elongation = true;
+            collapsed.push(ch);
+        } else {
+            for c in &chars[i..i + count] {
+                collapsed.push(*c);
+            }
+        }
+        i += count;
+    }
+
+    if has_elongation {
+        Some(collapsed)
+    } else {
+        None
+    }
+}
+
+/// Detects social media mentions (`@user`) and hashtags (`#tag`) to preserve verbatim handles
+/// while still providing phonetic transliterations as secondary candidates.
+pub fn resolve_social_mention_or_hashtag<F>(
+    input: &str,
+    transliterate: F,
+) -> Option<(String, Vec<String>)>
+where
+    F: Fn(&str) -> (String, Vec<String>),
+{
+    if !input.starts_with('@') && !input.starts_with('#') {
+        return None;
+    }
+    let prefix = &input[..1];
+    let remainder = &input[1..];
+    if remainder.is_empty() {
+        return Some((input.to_string(), vec![input.to_string()]));
+    }
+    let (b_primary, b_cands) = transliterate(remainder);
+    let mut candidates = Vec::with_capacity(b_cands.len() + 2);
+    candidates.push(input.to_string());
+    if !b_primary.is_empty() && b_primary != remainder {
+        candidates.push(format!("{}{}", prefix, b_primary));
+    }
+    for c in b_cands {
+        if c != remainder {
+            let cand = format!("{}{}", prefix, c);
+            if !candidates.contains(&cand) {
+                candidates.push(cand);
+            }
+        }
+    }
+    Some((input.to_string(), candidates))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_collapse_elongation() {
+        assert_eq!(collapse_elongation("haaa"), Some("ha".to_string()));
+        assert_eq!(collapse_elongation("oneeeek"), Some("onek".to_string()));
+        assert_eq!(collapse_elongation("PlZZz"), Some("PlZ".to_string()));
+        assert_eq!(collapse_elongation("hello"), None);
+        assert_eq!(collapse_elongation("aa"), None);
+    }
+
+    #[test]
+    fn test_resolve_social_mention_or_hashtag() {
+        assert_eq!(
+            resolve_social_mention_or_hashtag("bangla", |_| ("বাংলা".into(), vec![])),
+            None
+        );
+        assert_eq!(
+            resolve_social_mention_or_hashtag("@", |_| ("".into(), vec![])),
+            Some(("@".into(), vec!["@".into()]))
+        );
+        assert_eq!(
+            resolve_social_mention_or_hashtag("#bangla", |_| (
+                "বাংলা".into(),
+                vec!["বাংলা".into(), "বাঙলা".into()]
+            )),
+            Some((
+                "#bangla".into(),
+                vec!["#bangla".into(), "#বাংলা".into(), "#বাঙলা".into()]
+            ))
+        );
+    }
+}
