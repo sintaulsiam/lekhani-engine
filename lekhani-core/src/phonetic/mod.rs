@@ -23,7 +23,9 @@ pub use database::PhoneticDatabase;
 pub use learner::AutonomousLearner;
 pub use method::PhoneticMethod;
 pub use overrides::{OverrideCandidate, OverrideEntry, ZeroCopyOverrides};
-pub use postprocess::{prune_unreduced_duplicate_noise, IncrementalPrefixCursor};
+pub use postprocess::{
+    prune_unreduced_duplicate_noise, BigramMemoryStore, IncrementalPrefixCursor,
+};
 pub use pragyan::{JointUnitLM, PragyanConfig, PragyanEngine, UnitVocab};
 pub use ranking::{extract_candidate_features, CandidateContext, RankFeatures, RankWeights};
 pub use reranker::CandidateReranker;

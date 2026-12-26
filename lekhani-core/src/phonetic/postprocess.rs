@@ -126,3 +126,180 @@ pub fn prune_unreduced_duplicate_noise(db: &PhoneticDatabase, candidates: &mut V
         !has_unreduced_twin
     });
 }
+
+/// Bounded, thread-safe `(prev_word, input_lower) -> chosen_word` personal bigram memory.
+///
+/// Shared across Android, Linux, and Windows so contextual homophone preferences persist
+/// in `user_bigram_memory.json` beside `user_learned.json` without unbounded RAM growth.
+pub struct BigramMemoryStore {
+    max_entries: usize,
+    entries: std::sync::RwLock<hashbrown::HashMap<String, String>>,
+    dirty: std::sync::atomic::AtomicBool,
+}
+
+impl Default for BigramMemoryStore {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_MAX_ENTRIES)
+    }
+}
+
+impl BigramMemoryStore {
+    pub const DEFAULT_MAX_ENTRIES: usize = 512;
+
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            max_entries: max_entries.max(1),
+            entries: std::sync::RwLock::new(hashbrown::HashMap::new()),
+            dirty: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn make_key(prev_word: &str, input_lower: &str) -> String {
+        let mut k = String::with_capacity(prev_word.len() + 1 + input_lower.len());
+        k.push_str(prev_word);
+        k.push('\u{0000}');
+        k.push_str(input_lower);
+        k
+    }
+
+    /// Records `(prev_word, raw_input) -> choice`, evicting an entry if at capacity.
+    pub fn record(&self, prev_word: &str, raw_input: &str, choice: &str) {
+        if prev_word.is_empty() || raw_input.is_empty() || choice.is_empty() {
+            return;
+        }
+        let lower = raw_input.to_lowercase();
+        let key = Self::make_key(prev_word, &lower);
+        if let Ok(mut map) = self.entries.write() {
+            if map.len() >= self.max_entries && !map.contains_key(&key) {
+                if let Some(evict_key) = map.keys().next().cloned() {
+                    map.remove(&evict_key);
+                }
+            }
+            map.insert(key, crate::chars::canonicalize(choice));
+            self.dirty.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Looks up a context-scoped preference for `(prev_word, input_lower)`.
+    pub fn lookup(
+        &self,
+        prev_word: Option<&str>,
+        raw_input: &str,
+        lower_input: &str,
+    ) -> Option<String> {
+        let prev = prev_word?;
+        if prev.is_empty() || raw_input.is_empty() {
+            return None;
+        }
+        let key = Self::make_key(prev, lower_input);
+        self.entries
+            .read()
+            .ok()
+            .and_then(|map| map.get(&key).cloned())
+    }
+
+    pub fn clear(&self) {
+        if let Ok(mut map) = self.entries.write() {
+            map.clear();
+            self.dirty
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Persists entries atomically to `user_bigram_memory.json` beside `learner_path`.
+    pub fn save_beside(&self, learner_path: &str) {
+        let parent = std::path::Path::new(learner_path)
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let target = parent.join("user_bigram_memory.json");
+        let snapshot: Vec<(String, String)> = match self.entries.read() {
+            Ok(map) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            Err(_) => return,
+        };
+        if let Ok(json) = serde_json::to_string(&snapshot) {
+            let tmp = parent.join("user_bigram_memory.json.tmp");
+            if std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, &target).is_ok() {
+                self.dirty
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Loads entries from `user_bigram_memory.json` beside `learner_path`.
+    pub fn load_beside(&self, learner_path: &str) {
+        let parent = std::path::Path::new(learner_path)
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let target = parent.join("user_bigram_memory.json");
+        let Ok(raw) = std::fs::read_to_string(&target) else {
+            return;
+        };
+        let Ok(snapshot) = serde_json::from_str::<Vec<(String, String)>>(&raw) else {
+            return;
+        };
+        if let Ok(mut map) = self.entries.write() {
+            map.clear();
+            for (k, v) in snapshot.into_iter().take(self.max_entries) {
+                if !k.is_empty() && !v.is_empty() {
+                    map.insert(k, v);
+                }
+            }
+            self.dirty
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bigram_memory_store_record_lookup_and_bound() {
+        let store = BigramMemoryStore::new(2);
+        assert!(!store.is_dirty());
+        store.record("আমি", "Bhalo", "ভালো");
+        assert!(store.is_dirty());
+        assert_eq!(
+            store.lookup(Some("আমি"), "Bhalo", "bhalo"),
+            Some("ভালো".to_string())
+        );
+        assert_eq!(store.lookup(Some("তুমি"), "Bhalo", "bhalo"), None);
+
+        store.record("তুমি", "kemon", "কেমন");
+        store.record("সে", "ase", "আসে");
+        assert_eq!(
+            store.entries.read().ok().map(|m| m.len()),
+            Some(2),
+            "store must remain bounded at max_entries"
+        );
+        store.clear();
+        assert!(!store.is_dirty());
+        assert_eq!(store.lookup(Some("আমি"), "Bhalo", "bhalo"), None);
+    }
+
+    #[test]
+    fn test_bigram_memory_store_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("lekhani_bigram_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let learner_path = dir.join("user_learned.json");
+        let learner_str = learner_path.to_string_lossy().to_string();
+
+        let store = BigramMemoryStore::default();
+        store.record("আজ", "khobor", "খবর");
+        store.save_beside(&learner_str);
+        assert!(!store.is_dirty());
+
+        let reloaded = BigramMemoryStore::default();
+        reloaded.load_beside(&learner_str);
+        assert_eq!(
+            reloaded.lookup(Some("আজ"), "khobor", "khobor"),
+            Some("খবর".to_string())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
