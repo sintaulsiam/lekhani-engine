@@ -598,6 +598,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut out_file = File::create(&out_path)?;
     out_file.write_all(&serialized)?;
+    // Always invalidate any cached .mmap.bin sidecar so loaders never read stale weights
+    let sidecar = out_path.with_extension("mmap.bin");
+    if sidecar.exists() {
+        let _ = std::fs::remove_file(&sidecar);
+        println!("   ├─ Removed stale sidecar {:?}", sidecar);
+    }
     println!("   └─ ✓ Saved production model to {:?}", out_path);
 
     // Gate G6 Verification
