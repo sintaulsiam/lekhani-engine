@@ -574,12 +574,17 @@ impl AutonomousLearner {
                 continue;
             }
 
+            // Skip built-in dictionary words so they never pollute observed_counts,
+            // display as stuck counts (e.g. "8/3"), or evict real new words at MAX_OBSERVED.
+            if trie.contains_exact(&word) {
+                continue;
+            }
+
             let count = self.observed_counts.entry(word.clone()).or_insert(0);
             *count += 1;
             self.dirty = true;
 
             if *count >= self.auto_learn_threshold
-                && !trie.contains_exact(&word)
                 && is_valid_bengali_orthography(&word)
                 && !is_probable_spelling_mistake(&word, trie)
             {
