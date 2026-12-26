@@ -45,3 +45,11 @@ pub fn parse_avro(input: &str) -> String {
 pub fn has_explicit_avro_intent(input: &str) -> bool {
     crate::has_explicit_avro_intent(input)
 }
+
+/// Transliterate Latin input with the Lekhani Phonetic Standard (LPS) engine, returning a JSON array of candidates.
+#[wasm_bindgen]
+pub fn parse_lps_json(input: &str) -> String {
+    let mut cands = crate::lps::LpsEngine::new().convert_to_strings(input);
+    cands.truncate(8);
+    serde_json::to_string(&cands).unwrap_or_else(|_| "[]".to_string())
+}

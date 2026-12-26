@@ -11,6 +11,9 @@ documentation = "https://docs.rs/lekhani-parser"
 keywords = ["bengali", "avro", "phonetic", "ime", "transliteration"]
 categories = ["text-processing", "internationalization", "parsing"]
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [features]
 default = []
 wasm = ["dep:wasm-bindgen"]
