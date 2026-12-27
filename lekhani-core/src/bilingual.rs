@@ -224,7 +224,7 @@ pub fn resolve_digit_unit_candidates(input: &str) -> Option<(String, Vec<String>
         }
         "nd" => {
             let p = if digits == "2" {
-                "২য়".to_string()
+                "২য়".to_string()
             } else {
                 format!("{}তম", b_digits)
             };
@@ -233,7 +233,7 @@ pub fn resolve_digit_unit_candidates(input: &str) -> Option<(String, Vec<String>
         }
         "rd" => {
             let p = if digits == "3" {
-                "৩য়".to_string()
+                "৩য়".to_string()
             } else {
                 format!("{}তম", b_digits)
             };
@@ -440,7 +440,7 @@ mod tests {
         assert_eq!(p, "১ম");
 
         let (p, _) = resolve_digit_unit_candidates("2nd").unwrap();
-        assert_eq!(p, "২য়");
+        assert_eq!(p, "২য়");
 
         let (p, _) = resolve_digit_unit_candidates("4th").unwrap();
         assert_eq!(p, "৪র্থ");
