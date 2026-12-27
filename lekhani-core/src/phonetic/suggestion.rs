@@ -1705,6 +1705,7 @@ impl PhoneticSuggestion {
                                 );
                             }
                         } else if middle.chars().count() <= 3
+                            && !is_primary_in_dict
                             && !cand_text.is_empty()
                             && cand_text.chars().all(|c| c.is_bengali())
                         {
@@ -2879,7 +2880,10 @@ impl PhoneticSuggestion {
                 .iter()
                 .filter(|(t, _, f)| {
                     if top_is_exact_dict {
-                        f.is_exact_phonetic > 0.5 || lekhani_ai::are_bengali_homophones(top_text, t)
+                        f.is_exact_phonetic > 0.5
+                            || (f.is_in_dict > 0.5
+                                && (has_ambig_override
+                                    || lekhani_ai::are_bengali_homophones(top_text, t)))
                     } else {
                         !top_is_exact
                             || f.is_exact_phonetic > 0.5

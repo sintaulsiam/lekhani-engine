@@ -21,14 +21,16 @@ fn test_real_world_chat_diagnostic_scenarios() {
             }
         }
     }
+    let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dict_candidates = [
-        std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
-        std::path::Path::new("../data/dictionaries"),
+        manifest_dir.join("../data/dictionaries"),
+        std::path::PathBuf::from("../../data/dictionaries"),
+        std::path::PathBuf::from("../data/dictionaries"),
+        std::path::PathBuf::from("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
-            let _ = sugg.load_from_dir(p);
+            let _ = sugg.load_from_dir(&p);
             break;
         }
     }

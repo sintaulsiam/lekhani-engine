@@ -266,6 +266,15 @@ impl PhoneticSuggestion {
                 if suffix_key == "tar" && middle.to_ascii_lowercase().ends_with("antar") {
                     continue;
                 }
+                if suffix_key == "i" {
+                    let direct_i = self.convert_phonetic(middle);
+                    if self.database.is_exact_dictionary_word(&direct_i)
+                        || self.database.trie.contains_exact(&direct_i)
+                        || self.database.lookup_override(middle).is_some()
+                    {
+                        continue;
+                    }
+                }
                 if suffix_key == "ta" {
                     let lower_mid = middle.to_ascii_lowercase();
                     if lower_mid.ends_with("ota")
