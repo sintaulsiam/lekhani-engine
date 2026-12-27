@@ -1901,11 +1901,18 @@ impl PhoneticSuggestion {
         }
 
         // 12c. Concatenated Word Lattice Segmentation (e.g. "kemonaso" -> "কেমন আছো", "dhonnobadbhai" -> "ধন্যবাদ ভাই")
+        let mut best_segmented: Option<String> = None;
         if self.config.enable_word_segmentation && middle.len() >= 6 && !middle.contains(' ') {
             let has_exact_single_word = is_primary_in_dict
                 || raw_candidates.iter().any(|c| {
-                    c.source != CandidateSource::SegmentedLattice
-                        && !c.text.contains(' ')
+                    !matches!(
+                        c.source,
+                        CandidateSource::SegmentedLattice
+                            | CandidateSource::TypoFallback
+                            | CandidateSource::FuzzySoundLaw
+                            | CandidateSource::PragyanBeam
+                            | CandidateSource::NeuralTransducer
+                    ) && !c.text.contains(' ')
                         && (self.database.trie.contains_exact(&c.text)
                             || self.database.is_exact_dictionary_word(&c.text)
                             || c.source == CandidateSource::Loanword
@@ -1926,6 +1933,7 @@ impl PhoneticSuggestion {
                     super::segmenter::segment_concatenated_token(middle, &self.database, |s| {
                         self.convert_phonetic(s)
                     });
+                best_segmented = segmented.first().map(|s| s.text.clone());
                 for seg in segmented {
                     add_cand(
                         seg.text,
@@ -2566,6 +2574,16 @@ impl PhoneticSuggestion {
                         fav.2.is_exact_phonetic = 1.0;
                         scored_candidates.insert(0, fav);
                     }
+                }
+            }
+        } else if let Some(ref seg_top) = best_segmented {
+            if !is_primary_in_dict && preferred_word.is_none() {
+                if let Some(pos) = scored_candidates.iter().position(|(t, _, _)| t == seg_top) {
+                    if pos > 0 {
+                        let seg_item = scored_candidates.remove(pos);
+                        scored_candidates.insert(0, seg_item);
+                    }
+                    preferred_slot0_locked = true;
                 }
             }
         }

@@ -20,9 +20,10 @@ fn test_dure_suggestions() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -61,9 +62,10 @@ fn test_quality_fixes_regression() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -139,9 +141,10 @@ fn test_dirgho_u_and_vowel_kar_variations() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -247,18 +250,18 @@ fn test_daily_and_complex_typing_simulation() {
         ("diner", "দিনের"),
         ("ekhane", "এখানে"),
         ("shekhane", "সেখানে"),
-        ("kothay", "কোথায়"),
+        ("kothay", "কোথায়"),
         ("kothao", "কোথাও"),
         ("bhabe", "ভাবে"),
-        ("garite", "গাড়িতে"),
-        ("garir", "গাড়ির"),
-        ("garita", "গাড়িটা"),
+        ("garite", "গাড়িতে"),
+        ("garir", "গাড়ির"),
+        ("garita", "গাড়িটা"),
         ("boita", "বইটা"),
         ("boigulo", "বইগুলো"),
-        ("somoymoto", "সময়মতো"),
+        ("somoymoto", "সময়মতো"),
         ("chobita", "ছবিটা"),
-        ("bari", "বাড়ি"),
-        ("gari", "গাড়ি"),
+        ("bari", "বাড়ি"),
+        ("gari", "গাড়ি"),
         ("thik", "ঠিক"),
         ("ektu", "একটু"),
         ("shob", "সব"),
@@ -274,7 +277,7 @@ fn test_daily_and_complex_typing_simulation() {
         ("chinho", "চিহ্ন"),
         ("apranho", "অপরাহ্ন"),
         ("madhyanho", "মধ্যাহ্ন"),
-        ("shayanho", "সায়াহ্ন"),
+        ("shayanho", "সায়াহ্ন"),
         ("hritpindo", "হৃৎপিণ্ড"),
         ("totto", "তত্ত্ব"),
         ("shatto", "স্বত্ব"),
@@ -290,15 +293,15 @@ fn test_daily_and_complex_typing_simulation() {
         ("chhatrochhatriderkeo", "ছাত্রছাত্রীদেরকেও"),
         ("shomajkormidero", "সমাজকর্মীদেরও"),
         ("chikitshokderke", "চিকিৎসকদেরকে"),
-        ("dhai", "\u{0986}\u{09DC}\u{09BE}\u{0987}"),
-        ("shoa", "\u{09B8}\u{09CB}\u{09DF}\u{09BE}"),
-        ("shadhe", "\u{09B8}\u{09BE}\u{09DC}\u{09C7}"),
+        ("dhai", "আড়াই"),
+        ("shoa", "সোয়া"),
+        ("shadhe", "সাড়ে"),
         // 4. Modern Technical Loanwords + Inflections
         ("computer", "কম্পিউটার"),
         ("computere", "কম্পিউটারে"),
         ("file", "ফাইল"),
         ("fileti", "ফাইলটি"),
-        ("passwordti", "পাসওয়ার্ডটি"),
+        ("passwordti", "পাসওয়ার্ডটি"),
         ("accountti", "অ্যাকাউন্টটি"),
         ("applicationta", "অ্যাপ্লিকেশনটা"),
         ("smartphonete", "স্মার্টফোনে"),
@@ -400,9 +403,10 @@ fn test_casual_banglish_and_colloquial_verbs() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -501,9 +505,10 @@ fn test_advanced_ai_ergonomics() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -596,9 +601,10 @@ fn test_emphatic_participle_stems() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -682,9 +688,10 @@ fn test_real_world_writing_experience_and_unforced_uncertainty() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -698,11 +705,11 @@ fn test_real_world_writing_experience_and_unforced_uncertainty() {
         ("kormo", "কর্ম"),
         ("dhormo", "ধর্ম"),
         ("shotto", "সত্য"),
-        ("boro", "বড়"),
+        ("boro", "বড়"),
         ("choto", "ছোট"),
         ("somossa", "সমস্যা"),
         ("asubidha", "অসুবিধা"),
-        ("shobshomoy", "সবসময়"),
+        ("shobshomoy", "সবসময়"),
         ("nafis", "নাফিস"),
         ("subidha", "সুবিধা"),
         ("bidesh", "বিদেশ"),
@@ -711,7 +718,7 @@ fn test_real_world_writing_experience_and_unforced_uncertainty() {
         ("shundor", "সুন্দর"),
         ("dhonnobad", "ধন্যবাদ"),
         ("amra", "আমরা"),
-        ("kothay", "কোথায়"),
+        ("kothay", "কোথায়"),
         ("kothao", "কোথাও"),
         ("korlo", "করল"),
         ("parlo", "পারল"),
@@ -756,9 +763,10 @@ fn test_clitic_o_dictionary_stem_detection() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -822,9 +830,10 @@ fn test_short_stem_suffix_expansion() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
@@ -875,9 +884,10 @@ fn test_cache_invalidated_on_database_reload() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     let empty_memory = HashMap::new();
 
@@ -968,9 +978,10 @@ fn test_soccho_produces_swoccho() {
         }
     }
     let dict_candidates = [
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../data/dictionaries")),
         std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
         std::path::Path::new("../data/dictionaries"),
+        std::path::Path::new("data/dictionaries"),
     ];
     for p in dict_candidates {
         if p.exists() {
