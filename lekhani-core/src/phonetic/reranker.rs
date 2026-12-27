@@ -109,8 +109,8 @@ impl CandidateReranker {
                 .iter()
                 .find_map(|s| first.strip_suffix(s));
             if let Some(aa_stem) = suf_stripped {
-                if aa_stem.starts_with("আঁচ") {
-                    let o_stem = format!("অঞ্চ{}", &aa_stem["আঁচ".len()..]);
+                if let Some(stripped) = aa_stem.strip_prefix("আঁচ") {
+                    let o_stem = format!("অঞ্চ{}", stripped);
                     if suggestion.database.is_exact_dictionary_word(&o_stem)
                         || suggestion.database.trie.contains_exact(&o_stem)
                     {
