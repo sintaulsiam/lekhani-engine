@@ -1,5 +1,6 @@
 //! Avro Phonetic Engine Module
 
+pub mod clitics;
 pub mod code_shield;
 pub mod compound;
 pub mod contextual_rules;
@@ -18,6 +19,10 @@ pub mod segmenter;
 pub mod suggestion;
 pub mod text_utils;
 
+pub use clitics::{
+    ends_with_bengali_vowel_or_anusvara, resolve_bilingual_hyphen_clitic,
+    resolve_unhyphenated_bilingual_clitic,
+};
 pub use compound::CompoundSplitter;
 pub use database::PhoneticDatabase;
 pub use learner::AutonomousLearner;
