@@ -1,40 +1,12 @@
-use hashbrown::HashMap;
-use lekhani_core::phonetic::PhoneticSuggestion;
+mod common;
 
-fn setup_engine() -> PhoneticSuggestion {
-    let mut sugg = PhoneticSuggestion::new();
-    let layout_candidates = [
-        std::path::Path::new("../../data/layouts/avrophonetic.json"),
-        std::path::Path::new("data/layouts/avrophonetic.json"),
-        std::path::Path::new("../data/layouts/avrophonetic.json"),
-    ];
-    for p in layout_candidates {
-        if p.exists() {
-            if let Ok(content) = std::fs::read_to_string(p) {
-                if let Ok(json) = serde_json::from_str(&content) {
-                    sugg.set_layout(&json);
-                    break;
-                }
-            }
-        }
-    }
-    let dict_candidates = [
-        std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
-        std::path::Path::new("../data/dictionaries"),
-    ];
-    for p in dict_candidates {
-        if p.exists() {
-            let _ = sugg.load_from_dir(p);
-            break;
-        }
-    }
-    sugg
-}
+use hashbrown::HashMap;
 
 #[test]
 fn test_avro_strict_raw_parser_fidelity() {
-    let sugg = setup_engine();
+    let sugg = common::shared_engine()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
 
     let raw_test_cases: &[(&str, &str)] = &[
         // 1. Punctuation, Modifiers & Symbols
@@ -299,7 +271,9 @@ fn test_avro_strict_raw_parser_fidelity() {
 
 #[test]
 fn test_avro_smart_suggestion_complex_fidelity() {
-    let mut sugg = setup_engine();
+    let mut sugg = common::shared_engine()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let empty_memory = HashMap::new();
 
     let suggestion_test_cases: &[(&str, &[&str])] = &[

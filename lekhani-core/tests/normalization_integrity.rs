@@ -13,6 +13,10 @@ use std::path::Path;
 fn test_phonetic_overrides_are_canonical() {
     let path = Path::new("data/dictionaries/phonetic_overrides.json");
     if !path.exists() {
+        eprintln!(
+            "SKIP: test_phonetic_overrides_are_canonical — missing {}",
+            path.display()
+        );
         return;
     }
     let file = File::open(path).expect("Failed to open phonetic_overrides.json");
@@ -43,6 +47,10 @@ fn test_phonetic_overrides_are_canonical() {
 fn test_gold_tsv_is_canonical() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/eval/phonetic_gold.tsv");
     if !path.exists() {
+        eprintln!(
+            "SKIP: test_gold_tsv_is_canonical — missing {}",
+            path.display()
+        );
         return;
     }
     let file = File::open(path).expect("Failed to open phonetic_gold.tsv");
@@ -70,6 +78,10 @@ fn test_gold_tsv_is_canonical() {
 fn test_dictionary_is_canonical() {
     let path = Path::new("data/dictionaries/dictionary.json");
     if !path.exists() {
+        eprintln!(
+            "SKIP: test_dictionary_is_canonical — missing {}",
+            path.display()
+        );
         return;
     }
     let file = File::open(path).expect("Failed to open dictionary.json");

@@ -12,7 +12,12 @@ fn test_phonetic_eval_baseline_guard() {
     ];
     let gold_path = match gold_candidates.iter().find(|p| p.exists()) {
         Some(p) => p.clone(),
-        None => return, // Skip if run from outside workspace
+        None => {
+            eprintln!(
+                "SKIP: test_phonetic_eval_baseline_guard — missing data/eval/phonetic_gold.tsv"
+            );
+            return;
+        }
     };
 
     let content = std::fs::read_to_string(&gold_path).expect("Read phonetic_gold.tsv failed");
@@ -290,7 +295,12 @@ fn test_dakshina_baseline_gate_against_json() {
     ];
     let baseline_path = match baseline_candidates.iter().find(|p| p.exists()) {
         Some(p) => p.clone(),
-        None => return,
+        None => {
+            eprintln!(
+                "SKIP: test_dakshina_baseline_gate_against_json — missing data/eval/baseline.json"
+            );
+            return;
+        }
     };
 
     let mut test_candidates = vec![
@@ -304,7 +314,10 @@ fn test_dakshina_baseline_gate_against_json() {
     }
     let test_path = match test_candidates.iter().find(|p| p.exists()) {
         Some(p) => p.clone(),
-        None => return,
+        None => {
+            eprintln!("SKIP: test_dakshina_baseline_gate_against_json — missing data/eval/bn.translit.sampled.test.tsv");
+            return;
+        }
     };
 
     let baseline_str =
@@ -436,7 +449,10 @@ fn test_bin_vs_json_dev_natural_hit_parity() {
     ];
     let dev_path = match dev_candidates.iter().find(|p| p.exists()) {
         Some(p) => p.clone(),
-        None => return,
+        None => {
+            eprintln!("SKIP: test_bin_vs_json_dev_natural_hit_parity — missing data/eval/bn.translit.sampled.dev.tsv");
+            return;
+        }
     };
     let dict_candidates = [
         PathBuf::from("data/dictionaries"),
@@ -448,7 +464,10 @@ fn test_bin_vs_json_dev_natural_hit_parity() {
         .find(|p| p.join("dictionary.json").exists())
     {
         Some(p) => p.clone(),
-        None => return,
+        None => {
+            eprintln!("SKIP: test_bin_vs_json_dev_natural_hit_parity — missing data/dictionaries/dictionary.json");
+            return;
+        }
     };
     let layout_candidates = [
         PathBuf::from("data/layouts/avrophonetic.json"),
@@ -559,7 +578,12 @@ fn test_contextual_eval_suite() {
     ];
     let eval_path = match eval_candidates.iter().find(|p| p.exists()) {
         Some(p) => p.clone(),
-        None => return,
+        None => {
+            eprintln!(
+                "SKIP: test_contextual_eval_suite — missing data/eval/contextual_eval_200.json"
+            );
+            return;
+        }
     };
     let dict_candidates = [
         PathBuf::from("data/dictionaries"),
@@ -571,7 +595,12 @@ fn test_contextual_eval_suite() {
         .find(|p| p.join("dictionary.json").exists())
     {
         Some(p) => p.clone(),
-        None => return,
+        None => {
+            eprintln!(
+                "SKIP: test_contextual_eval_suite — missing data/dictionaries/dictionary.json"
+            );
+            return;
+        }
     };
     let layout_candidates = [
         PathBuf::from("data/layouts/avrophonetic.json"),
