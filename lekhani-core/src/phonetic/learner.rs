@@ -108,8 +108,15 @@ fn is_valid_learner_token(s: &str) -> bool {
             return false;
         }
     }
-    // Reject corrupted double-kar typos (e.g. "ফলিিংস")
-    if has_consecutive_bengali_kars(clean) {
+    // Reject UI keycap glyphs leaking into learner (e.g. "⇧য়া")
+    if clean
+        .chars()
+        .any(|c| matches!(c, '⇧' | '⌫' | '↵' | '⇥' | '◀' | '▶' | '⌥' | '⌘' | '⎵'))
+    {
+        return false;
+    }
+    // Reject corrupted double-kar typos (e.g. "ফলিিংস") and consecutive hasanta ("কি্্্")
+    if has_consecutive_bengali_kars(clean) || clean.contains("্্") {
         return false;
     }
     // Must contain at least one letter or digit (filters pure emojis & punctuation)
