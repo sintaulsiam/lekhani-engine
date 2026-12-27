@@ -1,35 +1,12 @@
+mod common;
+
 use hashbrown::HashMap;
-use lekhani_core::phonetic::PhoneticSuggestion;
 
 #[test]
 fn test_massive_deep_simulation_suite() {
-    let mut sugg = PhoneticSuggestion::new();
-    let layout_candidates = [
-        std::path::Path::new("../../data/layouts/avrophonetic.json"),
-        std::path::Path::new("data/layouts/avrophonetic.json"),
-        std::path::Path::new("../data/layouts/avrophonetic.json"),
-    ];
-    for p in layout_candidates {
-        if p.exists() {
-            if let Ok(content) = std::fs::read_to_string(p) {
-                if let Ok(json) = serde_json::from_str(&content) {
-                    sugg.set_layout(&json);
-                    break;
-                }
-            }
-        }
-    }
-    let dict_candidates = [
-        std::path::Path::new("../../data/dictionaries"),
-        std::path::Path::new("data/dictionaries"),
-        std::path::Path::new("../data/dictionaries"),
-    ];
-    for p in dict_candidates {
-        if p.exists() {
-            let _ = sugg.load_from_dir(p);
-            break;
-        }
-    }
+    let mut sugg = common::shared_engine()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let empty_memory = HashMap::new();
 
     let test_cases: &[(&str, &[&str])] = &[

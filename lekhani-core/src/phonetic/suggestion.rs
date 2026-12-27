@@ -3002,6 +3002,7 @@ impl PhoneticSuggestion {
             && !is_contextual_override
             && !reading_context_promoted
             && !explicit_o_promoted
+            && preferred_loanword.is_none()
             && !self.is_reranking
             && pre.is_empty()
             && post.is_empty()
