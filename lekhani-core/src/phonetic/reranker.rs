@@ -103,6 +103,24 @@ impl CandidateReranker {
         }
 
         let first = &candidates[0];
+        if input.starts_with("anch") && first.starts_with("আঁচ") {
+            let anch_variant = format!("অঞ্চ{}", &first["আঁচ".len()..]);
+            let suf_stripped = ["সমূহ", "গুলো", "গুলি", "গুলা"]
+                .iter()
+                .find_map(|s| first.strip_suffix(s));
+            if let Some(aa_stem) = suf_stripped {
+                if aa_stem.starts_with("আঁচ") {
+                    let o_stem = format!("অঞ্চ{}", &aa_stem["আঁচ".len()..]);
+                    if suggestion.database.is_exact_dictionary_word(&o_stem)
+                        || suggestion.database.trie.contains_exact(&o_stem)
+                    {
+                        candidates.retain(|c| c != &anch_variant);
+                        candidates.insert(0, anch_variant);
+                        return;
+                    }
+                }
+            }
+        }
         if first.starts_with('আ') {
             // Check if there is an corresponding 'অ-' form
             let o_variant = format!("অ{}", &first['আ'.len_utf8()..]);
@@ -546,7 +564,48 @@ impl CandidateReranker {
                 {
                     candidates.retain(|c| c != &modern_i);
                     candidates.insert(0, modern_i);
-                    break;
+                    return;
+                }
+            }
+        }
+
+        // If the top candidate is unverified non-dictionary text when input explicitly typed
+        // double 'ee'/'ii', promote a nearby candidate containing 'ী' whose clitic-stripped
+        // stem is a real dictionary word (e.g. 'otiiteo' -> 'অতীতেও' over 'অতিইটেও').
+        if (input.contains("ee") || input.contains("ii"))
+            && !suggestion.database.is_exact_dictionary_word(&first)
+            && !suggestion.database.trie.contains_exact(&first)
+        {
+            let first_clitic_stem = first
+                .strip_suffix('ও')
+                .or_else(|| first.strip_suffix('ই'))
+                .unwrap_or(&first);
+            let first_stem_valid = suggestion
+                .database
+                .is_exact_dictionary_word(first_clitic_stem)
+                || suggestion.database.trie.contains_exact(first_clitic_stem);
+            if !first_stem_valid {
+                if let Some(pos) =
+                    candidates
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .take(4)
+                        .find_map(|(idx, c)| {
+                            if !c.contains('ী') {
+                                return None;
+                            }
+                            let stem = c
+                                .strip_suffix('ও')
+                                .or_else(|| c.strip_suffix('ই'))
+                                .unwrap_or(c);
+                            (suggestion.database.is_exact_dictionary_word(stem)
+                                || suggestion.database.trie.contains_exact(stem))
+                            .then_some(idx)
+                        })
+                {
+                    let item = candidates.remove(pos);
+                    candidates.insert(0, item);
                 }
             }
         }
