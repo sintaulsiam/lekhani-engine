@@ -32,9 +32,13 @@ impl CandidateReranker {
             input
         };
 
-        // Supervised phonetic override has absolute authority; never demote or disrupt it
+        // Supervised phonetic override or autocorrect has absolute authority; never demote or disrupt it
         if suggestion.database.lookup_override(lower).is_some()
             || suggestion.database.lookup_override(input).is_some()
+            || suggestion
+                .database
+                .get_autocorrect_raw_filtered(input, suggestion.config.enable_banglish_shorthand)
+                .is_some()
             || lekhani_parser::has_explicit_avro_intent(input)
         {
             return;
