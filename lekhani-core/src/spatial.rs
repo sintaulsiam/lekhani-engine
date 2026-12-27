@@ -1,0 +1,327 @@
+//! Spatial Bivariate Gaussian Touch Model
+//!
+//! Provides fat-finger touch error correction on touchscreen keyboards.
+//! Each key is modeled as a 2D Gaussian distribution over `(x, y)` coordinates:
+//!
+//! `P(key = k | x, y) = 1 / (2π |Σ_k|^{1/2}) * exp(-0.5 * (p - μ_k)^T * Σ_k^{-1} * (p - μ_k))`
+//!
+//! Inverse covariance matrices and normalization constants are pre-computed
+//! when keyboard geometry changes, guaranteeing zero heap allocations in the
+//! touch-loop hot path.
+
+use std::collections::HashMap;
+use std::f32::consts::PI;
+
+/// Key geometry input for building or updating a [`SpatialTouchModel`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyGeometry {
+    pub label: String,
+    pub center_x: f32,
+    pub center_y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Pre-computed 2D Gaussian distribution parameters for a single key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpatialKey {
+    pub label: String,
+    pub center_x: f32,
+    pub center_y: f32,
+    pub visual_center_x: f32,
+    pub visual_center_y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub inv_sigma_xx: f32,
+    pub inv_sigma_yy: f32,
+    pub inv_sigma_xy: f32,
+    pub log_norm: f32,
+}
+
+impl SpatialKey {
+    /// Creates a new pre-computed spatial key model.
+    ///
+    /// Standard deviations `sigma_x` and `sigma_y` are derived from key dimensions:
+    /// - `sigma_x = width / 2.8`
+    /// - `sigma_y = height / 2.4`
+    /// - Vertical touch bias offset: users typically touch slightly below the visual
+    ///   center by ~`0.08 * height`.
+    pub fn new(label: String, center_x: f32, center_y: f32, width: f32, height: f32) -> Self {
+        let safe_width = width.max(1.0);
+        let safe_height = height.max(1.0);
+
+        let sigma_x = safe_width / 2.8;
+        let sigma_y = safe_height / 2.4;
+
+        let effective_center_y = center_y + 0.08 * safe_height;
+
+        let inv_sigma_xx = 1.0 / (sigma_x * sigma_x);
+        let inv_sigma_yy = 1.0 / (sigma_y * sigma_y);
+        let inv_sigma_xy = 0.0;
+
+        let log_norm = -(2.0 * PI * sigma_x * sigma_y).ln();
+
+        Self {
+            label,
+            center_x,
+            center_y: effective_center_y,
+            visual_center_x: center_x,
+            visual_center_y: effective_center_y,
+            width: safe_width,
+            height: safe_height,
+            inv_sigma_xx,
+            inv_sigma_yy,
+            inv_sigma_xy,
+            log_norm,
+        }
+    }
+
+    /// Dynamically calibrates personal touch center using an exponential moving average.
+    /// Clamped to at most ±20% of key dimension to prevent drifting into neighboring keys.
+    pub fn calibrate_touch(&mut self, touch_x: f32, touch_y: f32) {
+        const LEARNING_RATE: f32 = 0.05;
+        let max_drift_x = self.width * 0.20;
+        let max_drift_y = self.height * 0.20;
+
+        let new_cx = self.center_x + LEARNING_RATE * (touch_x - self.center_x);
+        let new_cy = self.center_y + LEARNING_RATE * (touch_y - self.center_y);
+
+        self.center_x = new_cx.clamp(
+            self.visual_center_x - max_drift_x,
+            self.visual_center_x + max_drift_x,
+        );
+        self.center_y = new_cy.clamp(
+            self.visual_center_y - max_drift_y,
+            self.visual_center_y + max_drift_y,
+        );
+    }
+
+    /// Returns learned relative offset ratios `(dx_ratio, dy_ratio)` normalized to key dimensions.
+    #[inline]
+    pub fn get_relative_offsets(&self) -> (f32, f32) {
+        let dx_ratio = (self.center_x - self.visual_center_x) / self.width;
+        let dy_ratio = (self.center_y - self.visual_center_y) / self.height;
+        (dx_ratio, dy_ratio)
+    }
+
+    /// Applies previously calibrated relative offset ratios to this key geometry.
+    #[inline]
+    pub fn apply_relative_offsets(&mut self, dx_ratio: f32, dy_ratio: f32) {
+        let max_drift_x = self.width * 0.20;
+        let max_drift_y = self.height * 0.20;
+        let target_cx = self.visual_center_x + dx_ratio * self.width;
+        let target_cy = self.visual_center_y + dy_ratio * self.height;
+        self.center_x = target_cx.clamp(
+            self.visual_center_x - max_drift_x,
+            self.visual_center_x + max_drift_x,
+        );
+        self.center_y = target_cy.clamp(
+            self.visual_center_y - max_drift_y,
+            self.visual_center_y + max_drift_y,
+        );
+    }
+
+    /// Computes the spatial log-probability `ln P(key | x, y)`.
+    /// Zero heap allocations.
+    #[inline]
+    pub fn log_probability(&self, x: f32, y: f32) -> f32 {
+        let dx = x - self.center_x;
+        let dy = y - self.center_y;
+
+        let quad_form = dx * dx * self.inv_sigma_xx
+            + dy * dy * self.inv_sigma_yy
+            + 2.0 * dx * dy * self.inv_sigma_xy;
+
+        let exponent = -0.5 * quad_form;
+        (self.log_norm + exponent).max(-30.0)
+    }
+}
+
+/// Candidate key alternative ranked by spatial probability.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpatialKeyCandidate {
+    pub key: String,
+    pub log_prob: f32,
+    pub distance_squared: f32,
+}
+
+/// Pre-allocated spatial layout model covering all keys on the active keyboard.
+#[derive(Debug, Clone, Default)]
+pub struct SpatialTouchModel {
+    keys: Vec<SpatialKey>,
+    learned_offsets: HashMap<String, (f32, f32)>,
+}
+
+impl SpatialTouchModel {
+    pub fn new() -> Self {
+        Self {
+            keys: Vec::with_capacity(40),
+            learned_offsets: HashMap::with_capacity(40),
+        }
+    }
+
+    /// Updates pre-computed key geometries on keyboard dimension/layout change,
+    /// while preserving personal touch calibration offsets.
+    pub fn update_geometry(&mut self, configs: Vec<KeyGeometry>) {
+        for key in &self.keys {
+            self.learned_offsets
+                .insert(key.label.clone(), key.get_relative_offsets());
+        }
+
+        self.keys.clear();
+        self.keys.reserve(configs.len());
+        for cfg in configs {
+            let mut key = SpatialKey::new(
+                cfg.label.clone(),
+                cfg.center_x,
+                cfg.center_y,
+                cfg.width,
+                cfg.height,
+            );
+            if let Some(&(dx, dy)) = self.learned_offsets.get(&cfg.label) {
+                key.apply_relative_offsets(dx, dy);
+            }
+            self.keys.push(key);
+        }
+    }
+
+    /// Exports learned personal touch calibration offsets to a compact JSON string.
+    pub fn export_calibration_json(&self) -> String {
+        serde_json::to_string(&self.learned_offsets).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Imports personal touch calibration offsets from JSON and updates active keys.
+    pub fn import_calibration_json(&mut self, json_str: &str) -> bool {
+        if let Ok(map) = serde_json::from_str::<HashMap<String, (f32, f32)>>(json_str) {
+            for (label, (dx, dy)) in &map {
+                self.learned_offsets.insert(label.clone(), (*dx, *dy));
+                for key in &mut self.keys {
+                    if key.label == *label {
+                        key.apply_relative_offsets(*dx, *dy);
+                        break;
+                    }
+                }
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Gets spatial log-probability for a specific key label given touch `(x, y)`.
+    /// Returns `-20.0` if key label is unknown. Zero allocations.
+    #[inline]
+    pub fn log_prob_for_key(&self, label: &str, x: f32, y: f32) -> f32 {
+        for key in &self.keys {
+            if key.label == label {
+                return key.log_probability(x, y);
+            }
+        }
+        -20.0
+    }
+
+    /// Records a confirmed physical touch sample to dynamically calibrate personal touch centers.
+    pub fn record_touch_sample(&mut self, label: &str, touch_x: f32, touch_y: f32) {
+        for key in &mut self.keys {
+            if key.label == label {
+                key.calibrate_touch(touch_x, touch_y);
+                self.learned_offsets
+                    .insert(label.to_string(), key.get_relative_offsets());
+                break;
+            }
+        }
+    }
+
+    /// Ranks candidate keys by descending spatial probability given a touch point `(x, y)`.
+    pub fn rank_keys_at(&self, x: f32, y: f32, top_k: usize) -> Vec<SpatialKeyCandidate> {
+        let mut candidates: Vec<SpatialKeyCandidate> = self
+            .keys
+            .iter()
+            .map(|k| {
+                let dx = x - k.center_x;
+                let dy = y - k.center_y;
+                SpatialKeyCandidate {
+                    key: k.label.clone(),
+                    log_prob: k.log_probability(x, y),
+                    distance_squared: dx * dx + dy * dy,
+                }
+            })
+            .collect();
+
+        candidates.sort_by(|a, b| {
+            b.log_prob
+                .partial_cmp(&a.log_prob)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        if candidates.len() > top_k {
+            candidates.truncate(top_k);
+        }
+        candidates
+    }
+
+    /// Returns true if no key geometries have been loaded.
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// Total number of mapped keys.
+    pub fn key_count(&self) -> usize {
+        self.keys.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_spatial_key_probability_decreases_with_distance() {
+        let key = SpatialKey::new("k".to_string(), 100.0, 200.0, 40.0, 50.0);
+        let p_center = key.log_probability(100.0, key.center_y);
+        let p_near = key.log_probability(105.0, key.center_y + 2.0);
+        let p_far = key.log_probability(140.0, key.center_y + 30.0);
+        assert!(p_center > p_near);
+        assert!(p_near > p_far);
+    }
+
+    #[test]
+    fn test_spatial_touch_model_ranking_and_calibration() {
+        let mut model = SpatialTouchModel::new();
+        model.update_geometry(vec![
+            KeyGeometry {
+                label: "a".to_string(),
+                center_x: 50.0,
+                center_y: 100.0,
+                width: 40.0,
+                height: 50.0,
+            },
+            KeyGeometry {
+                label: "s".to_string(),
+                center_x: 90.0,
+                center_y: 100.0,
+                width: 40.0,
+                height: 50.0,
+            },
+        ]);
+
+        let ranked = model.rank_keys_at(88.0, 104.0, 2);
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].key, "s");
+        assert_eq!(ranked[1].key, "a");
+
+        model.record_touch_sample("a", 58.0, 104.0);
+        let json = model.export_calibration_json();
+        let mut restored = SpatialTouchModel::new();
+        restored.update_geometry(vec![KeyGeometry {
+            label: "a".to_string(),
+            center_x: 50.0,
+            center_y: 100.0,
+            width: 40.0,
+            height: 50.0,
+        }]);
+        assert!(restored.import_calibration_json(&json));
+        assert!(restored.log_prob_for_key("a", 58.0, 104.0) > -20.0);
+        assert_eq!(restored.log_prob_for_key("unknown", 0.0, 0.0), -20.0);
+    }
+}

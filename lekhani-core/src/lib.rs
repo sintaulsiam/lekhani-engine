@@ -14,6 +14,7 @@ pub mod personas;
 pub mod phonetic;
 pub mod session;
 pub mod snippets;
+pub mod spatial;
 pub mod tokenization;
 pub mod trie;
 
@@ -40,4 +41,5 @@ pub use phonetic::{
 };
 pub use session::{ActiveLayoutType, InputSession, ShiftOrigin};
 pub use snippets::SnippetManager;
+pub use spatial::{KeyGeometry, SpatialKey, SpatialTouchModel};
 pub use trie::PrefixTrie;
