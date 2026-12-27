@@ -42,12 +42,7 @@ fn is_latin_vowel(c: char) -> bool {
 
 #[inline(always)]
 pub fn fix_chandra_bindu_position(text: &str) -> String {
-    let mut res = text.to_string();
-    if res.contains('\u{09BC}') {
-        res = res.replace("\u{09AF}\u{09BC}", "য়");
-        res = res.replace("\u{09A1}\u{09BC}", "ড়");
-        res = res.replace("\u{09A2}\u{09BC}", "ঢ়");
-    }
+    let mut res = crate::chars::canonicalize(text);
     if !res.contains('ঁ') {
         return res;
     }

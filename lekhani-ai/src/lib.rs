@@ -42,7 +42,7 @@ mod tests {
         assert!(p > -2.0);
 
         // 2. Context Reranking
-        let cands = vec!["পড়া".to_string(), "পরা".to_string()];
+        let cands = vec!["পড়া".to_string(), "পরা".to_string()];
         let reranked = scorer.rank_candidates(&["শার্ট"], &cands);
         assert_eq!(reranked[0], "পরা");
 
@@ -54,9 +54,9 @@ mod tests {
         let seq = vec![
             vec!["আমি".to_string()],
             vec!["বই".to_string()],
-            vec!["পরা".to_string(), "পড়া".to_string()],
+            vec!["পরা".to_string(), "পড়া".to_string()],
         ];
         let path = decoder.decode(&seq);
-        assert_eq!(path, vec!["আমি", "বই", "পড়া"]);
+        assert_eq!(path, vec!["আমি", "বই", "পড়া"]);
     }
 }

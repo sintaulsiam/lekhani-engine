@@ -557,18 +557,18 @@ pub fn word_register_bias(word: &str) -> f32 {
         | "তাঁর"
         | "তাঁদের"
         | "জনাব"
-        | "মহোদয়"
-        | "মহোদয়া"
+        | "মহোদয়"
+        | "মহোদয়া"
         | "সম্মানিত"
         | "বিনীত"
         | "নিবেদন"
         | "আবেদন"
-        | "দয়া"
+        | "দয়া"
         | "অনুগ্রহ"
         | "উপস্থিত"
         | "কর্তৃপক্ষ"
         | "প্রতিবেদন"
-        | "মাননীয়"
+        | "মাননীয়"
         | "উপদেষ্টা"
         | "অধ্যাপক"
         | "তদন্ত"
@@ -583,7 +583,7 @@ pub fn word_register_bias(word: &str) -> f32 {
         | "কার্যক্রম"
         | "বক্তব্য"
         | "সিদ্ধান্ত"
-        | "মন্ত্রণালয়"
+        | "মন্ত্রণালয়"
         | "পরিচালক"
         | "কর্মকর্তা"
         | "ব্যবস্থাপনা"
@@ -600,7 +600,7 @@ pub fn word_register_bias(word: &str) -> f32 {
         | "দোস্ত"
         | "মামা"
         | "ব্রো"
-        | "ভাইয়া"
+        | "ভাইয়া"
         | "ভাই"
         | "চিল"
         | "প্যারা"
@@ -694,7 +694,7 @@ pub fn compute_honorific_agreement_boost(
             "নাম",
             "কারণ",
             "কথা",
-            "বিষয়",
+            "বিষয়",
             "অবস্থা",
             "খবর",
             "সমস্যা",
@@ -762,7 +762,7 @@ pub fn compute_honorific_agreement_boost(
         }
 
         // ── 4b. Locative Interrogative Motion Concordance: কোথায় + যাবা / যাবে / যাচ্ছ ──
-        if p1 == "কোথায়"
+        if p1 == "কোথায়"
             && (cand.starts_with("যা") || cand.starts_with("যে") || cand.starts_with("য"))
         {
             boost += 3.5;
@@ -905,8 +905,17 @@ pub fn are_bengali_homophones(w1: &str, w2: &str) -> bool {
 fn encode_bengali_soundex(word: &str, buf: &mut [u8; 32]) -> usize {
     let mut idx = 0;
     let mut last = 0u8;
-    for ch in word.chars() {
+    let mut chars = word.chars().peekable();
+    while let Some(ch) = chars.next() {
         let code = match ch {
+            'ড' | 'ঢ' if chars.peek() == Some(&'\u{09BC}') => {
+                chars.next();
+                b'R'
+            }
+            'য' if chars.peek() == Some(&'\u{09BC}') => {
+                chars.next();
+                b'J'
+            }
             'শ' | 'ষ' | 'স' => b'S',
             'ন' | 'ণ' | 'ং' | 'ঙ' | 'ঁ' | 'ঞ' => b'N',
             'ি' | 'ী' | 'ই' | 'ঈ' => b'I',
@@ -947,28 +956,28 @@ mod tests {
     #[test]
     fn test_context_ranking() {
         let scorer = ContextScorer::new();
-        let candidates = vec!["পড়া".to_string(), "পরা".to_string()];
+        let candidates = vec!["পড়া".to_string(), "পরা".to_string()];
 
         // After "শার্ট", "পরা" should be ranked #1
         let ranked_shirt = scorer.rank_candidates(&["শার্ট"], &candidates);
         assert_eq!(ranked_shirt[0], "পরা");
 
-        // After "বই", "পড়া" should be ranked #1
+        // After "বই", "পড়া" should be ranked #1
         let ranked_book = scorer.rank_candidates(&["বই"], &candidates);
-        assert_eq!(ranked_book[0], "পড়া");
+        assert_eq!(ranked_book[0], "পড়া");
     }
 
     #[test]
     fn test_bidirectional_ranking() {
         let scorer = ContextScorer::new();
-        let mut candidates = vec!["পড়া".to_string(), "পরা".to_string()];
-        // With right context "হচ্ছে", bigram "পড়া হচ্ছে" is much more plausible than "পরা হচ্ছে"
+        let mut candidates = vec!["পড়া".to_string(), "পরা".to_string()];
+        // With right context "হচ্ছে", bigram "পড়া হচ্ছে" is much more plausible than "পরা হচ্ছে"
         scorer.rank_candidates_in_place_bidirectional(
             &["একটি", "বই"],
             Some("হচ্ছে"),
             &mut candidates,
         );
-        assert_eq!(candidates[0], "পড়া");
+        assert_eq!(candidates[0], "পড়া");
     }
 
     #[test]
@@ -977,7 +986,7 @@ mod tests {
         let truncated = truncate_at_sentence_boundary(context);
         assert_eq!(truncated, &["আমি"]);
 
-        let context_dari = &["আমি", "ভাত", "খেয়েছি।"];
+        let context_dari = &["আমি", "ভাত", "খেয়েছি।"];
         let truncated_dari = truncate_at_sentence_boundary(context_dari);
         assert_eq!(truncated_dari, &[] as &[&str]);
     }
@@ -1019,8 +1028,8 @@ mod tests {
         assert_eq!(temporal_cands[0], "কাল");
 
         // 2. Homophone boost with semantic context:
-        // In context of "বই", "পড়া" (reading) gets higher homophone boost than "পরা" (wearing)
-        let boost_reading = scorer.score_homophone_boost(&["বই"], "পড়া");
+        // In context of "বই", "পড়া" (reading) gets higher homophone boost than "পরা" (wearing)
+        let boost_reading = scorer.score_homophone_boost(&["বই"], "পড়া");
         let boost_wearing = scorer.score_homophone_boost(&["বই"], "পরা");
         assert!(
             boost_reading > boost_wearing,
@@ -1029,9 +1038,9 @@ mod tests {
             boost_wearing
         );
 
-        // In context of "শার্ট", "পরা" (wearing) gets higher homophone boost than "পড়া" (reading)
+        // In context of "শার্ট", "পরা" (wearing) gets higher homophone boost than "পড়া" (reading)
         let boost_shirt_wearing = scorer.score_homophone_boost(&["শার্ট"], "পরা");
-        let boost_shirt_reading = scorer.score_homophone_boost(&["শার্ট"], "পড়া");
+        let boost_shirt_reading = scorer.score_homophone_boost(&["শার্ট"], "পড়া");
         assert!(
             boost_shirt_wearing > boost_shirt_reading,
             "Expected shirt wearing boost {} > reading boost {}",
@@ -1052,7 +1061,7 @@ mod tests {
         );
 
         // Formal register context
-        let formal_ctx = &["জনাব", "মহোদয়", "বিনীত", "নিবেদন"];
+        let formal_ctx = &["জনাব", "মহোদয়", "বিনীত", "নিবেদন"];
         let formal_momentum = compute_register_momentum(formal_ctx);
         assert!(
             formal_momentum > 0.2,
@@ -1074,25 +1083,25 @@ mod tests {
 
     #[test]
     fn test_homophone_uncertainty_deadband() {
-        assert!(are_bengali_homophones("পরা", "পড়া"));
+        assert!(are_bengali_homophones("পরা", "পড়া"));
         assert!(are_bengali_homophones("কী", "কি"));
         assert!(!are_bengali_homophones("ভাত", "কাল"));
 
         let scorer = ContextScorer::new();
         // With neutral context "একটি", when initial primary is "পরা", deadband keeps "পরা" #0
-        let mut cands = vec!["পরা".to_string(), "পড়া".to_string()];
+        let mut cands = vec!["পরা".to_string(), "পড়া".to_string()];
         scorer.rank_candidates_in_place_bidirectional(&["একটি"], None, &mut cands);
         assert_eq!(
             cands[0], "পরা",
             "Neutral context should preserve literal primary 'পরা'"
         );
 
-        // With explicit reading context "বই", "পড়া" overrides "পরা"
-        let mut book_cands = vec!["পরা".to_string(), "পড়া".to_string()];
+        // With explicit reading context "বই", "পড়া" overrides "পরা"
+        let mut book_cands = vec!["পরা".to_string(), "পড়া".to_string()];
         scorer.rank_candidates_in_place_bidirectional(&["বই"], None, &mut book_cands);
         assert_eq!(
-            book_cands[0], "পড়া",
-            "Explicit context 'বই' must override to 'পড়া'"
+            book_cands[0], "পড়া",
+            "Explicit context 'বই' must override to 'পড়া'"
         );
     }
 
@@ -1103,21 +1112,21 @@ mod tests {
         // 1. Long-distance reading context across sentence boundary
         // Sentence 1: "আমি একটি বই কিনলাম।" Sentence 2: "এখন এটা ..."
         // Even though immediate preceding word is neutral "এটা", the multi-sentence topic vector
-        // contains "বই" -> "পড়া" must be prioritized over "পরা".
-        let mut reading_cands = vec!["পরা".to_string(), "পড়া".to_string()];
+        // contains "বই" -> "পড়া" must be prioritized over "পরা".
+        let mut reading_cands = vec!["পরা".to_string(), "পড়া".to_string()];
         scorer.rank_candidates_in_place_bidirectional(
             &["আমি", "একটি", "বই", "কিনলাম।", "এখন", "এটা"],
             None,
             &mut reading_cands,
         );
         assert_eq!(
-            reading_cands[0], "পড়া",
-            "Multi-sentence reading topic must prioritize 'পড়া' over 'পরা'"
+            reading_cands[0], "পড়া",
+            "Multi-sentence reading topic must prioritize 'পড়া' over 'পরা'"
         );
 
         // 2. Long-distance clothing context across sentence boundary
         // Sentence 1: "নতুন শার্ট ও প্যান্ট কিনলাম।" Sentence 2: "এখন এটা ..."
-        let mut clothing_cands = vec!["পড়া".to_string(), "পরা".to_string()];
+        let mut clothing_cands = vec!["পড়া".to_string(), "পরা".to_string()];
         scorer.rank_candidates_in_place_bidirectional(
             &["নতুন", "শার্ট", "ও", "প্যান্ট", "কিনলাম।", "এখন", "এটা"],
             None,
@@ -1125,7 +1134,7 @@ mod tests {
         );
         assert_eq!(
             clothing_cands[0], "পরা",
-            "Multi-sentence clothing topic must prioritize 'পরা' over 'পড়া'"
+            "Multi-sentence clothing topic must prioritize 'পরা' over 'পড়া'"
         );
 
         // 3. Legal/Court topic disambiguation: কোর্ট vs কোট

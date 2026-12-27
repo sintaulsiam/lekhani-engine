@@ -248,9 +248,16 @@ fn is_latin_vowel_byte(b: u8) -> bool {
     )
 }
 
-/// Canonicalize Bengali Unicode combining sequences (Nukta composition & Chandra Bindu ordering)
+/// Canonicalize Bengali Unicode combining sequences to true Unicode NFC:
+/// - Composition-excluded nukta characters `ড়` (U+09DC), `ঢ়` (U+09DD), `য়` (U+09DF)
+///   are decomposed to their base + nukta forms (`ড+়`, `ঢ+়`, `য+়`).
+/// - Chandrabindu (`ঁ`) is reordered after dependent vowel signs (`ঁা` → `াঁ`).
 pub(crate) fn canonicalize_combining_marks(text: &mut String) {
-    if !text.contains('\u{09BC}') && !text.contains('\u{0981}') {
+    let needs_work = text.contains('\u{09DC}')
+        || text.contains('\u{09DD}')
+        || text.contains('\u{09DF}')
+        || text.contains('\u{0981}');
+    if !needs_work {
         return;
     }
 
@@ -260,20 +267,18 @@ pub(crate) fn canonicalize_combining_marks(text: &mut String) {
 
     while let Some((idx, ch)) = iter.next() {
         match ch {
-            '\u{09AF}' | '\u{09A1}' | '\u{09A2}' => {
-                if let Some(&(next_idx, '\u{09BC}')) = iter.peek() {
-                    let composed = match ch {
-                        '\u{09AF}' => 'য়',
-                        '\u{09A1}' => 'ড়',
-                        _ => 'ঢ়',
-                    };
-                    let end = next_idx + '\u{09BC}'.len_utf8();
-                    iter.next();
-                    let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
-                    buf.push_str(&text[last_copied..idx]);
-                    buf.push(composed);
-                    last_copied = end;
-                }
+            '\u{09DC}' | '\u{09DD}' | '\u{09DF}' => {
+                let base = match ch {
+                    '\u{09DC}' => '\u{09A1}',
+                    '\u{09DD}' => '\u{09A2}',
+                    _ => '\u{09AF}',
+                };
+                let end = idx + ch.len_utf8();
+                let buf = out.get_or_insert_with(|| String::with_capacity(text.len() + 6));
+                buf.push_str(&text[last_copied..idx]);
+                buf.push(base);
+                buf.push('\u{09BC}');
+                last_copied = end;
             }
             '\u{0981}' => {
                 if let Some(&(next_idx, next_ch)) = iter.peek() {

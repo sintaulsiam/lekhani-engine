@@ -33,8 +33,8 @@ fn test_case_sensitivity_rules() {
     assert_eq!(parser.convert("sh"), "শ");
     assert_eq!(parser.convert("Sh"), "ষ");
     assert_eq!(parser.convert("r"), "র");
-    assert_eq!(parser.convert("R"), "ড়");
-    assert_eq!(parser.convert("Rh"), "ঢ়");
+    assert_eq!(parser.convert("R"), "ড়");
+    assert_eq!(parser.convert("Rh"), "ঢ়");
     assert_eq!(parser.convert("n"), "ন");
     assert_eq!(parser.convert("N"), "ণ");
 }

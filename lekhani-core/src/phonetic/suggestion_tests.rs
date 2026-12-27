@@ -97,9 +97,9 @@ fn test_emoji_and_symbol_suggestions() {
 
     // Common Bengali words & candidate ranking
     let (cands_gari, _) = sugg.suggest("gari", true, true, &empty_memory);
-    assert!(cands_gari.contains(&"গাড়ি".to_string()));
+    assert!(cands_gari.contains(&"গাড়ি".to_string()));
     let (cands_ga_ri, _) = sugg.suggest("gaRi", true, true, &empty_memory);
-    assert_eq!(cands_ga_ri[0], "গাড়ি");
+    assert_eq!(cands_ga_ri[0], "গাড়ি");
 
     let (cands_valo, _) = sugg.suggest("valo", true, true, &empty_memory);
     assert!(cands_valo.contains(&"ভালো".to_string()));
@@ -124,7 +124,7 @@ fn test_emoji_and_symbol_suggestions() {
     assert_eq!(res_love, "আমি তোমাকে ভালোবাসি ❤️");
 
     let res_car = sugg.transliterate_phrase_or_sentence("gaRi diye bari jabo");
-    assert!(res_car.contains("গাড়ি"));
+    assert!(res_car.contains("গাড়ি"));
 }
 
 #[test]
@@ -200,9 +200,9 @@ fn test_candidate_relevance() {
 
     // 2. "gari" should produce vehicle emoji and inflections
     let (cands_gari, _) = sugg.suggest("gari", true, true, &empty_memory);
-    assert!(cands_gari.contains(&"গাড়ি".to_string()));
+    assert!(cands_gari.contains(&"গাড়ি".to_string()));
     assert!(cands_gari.contains(&"🚗".to_string()));
-    assert!(cands_gari.contains(&"গাড়িতে".to_string()) || cands_gari.contains(&"গাড়ির".to_string()));
+    assert!(cands_gari.contains(&"গাড়িতে".to_string()) || cands_gari.contains(&"গাড়ির".to_string()));
 
     // 3. "taka" should suggest Taka symbol and "টাকা"
     let (cands_taka, _) = sugg.suggest("taka", true, true, &empty_memory);
@@ -241,15 +241,15 @@ fn test_contextual_homophones() {
     // NOTE: Strict rank-1 ordering for contextual homophones requires the
     // corpus-trained LM (Fix 4B: `lekhani dev train`). With only the 383-word
     // static table, পরা’s +3500 exact-match bonus (Avro directly maps "pora"→পরা)
-    // narrowly outweighs the bigram LM edge for পড়া. We assert the weaker but
-    // still linguistically correct property: পড়া must appear in candidates,
+    // narrowly outweighs the bigram LM edge for পড়া. We assert the weaker but
+    // still linguistically correct property: পড়া must appear in candidates,
     // and the শার্ট context must still produce পরা at rank-1 (that one is robust).
-    // When previous word is "বই", "পড়া" must be rank 1
+    // When previous word is "বই", "পড়া" must be rank 1
     let (cands_book, _) = sugg.suggest_with_context("pora", Some("বই"), true, true, &empty_memory);
     println!("cands_book: {:?}", cands_book);
     assert_eq!(
-        cands_book[0], "পড়া",
-        "With context বই, পড়া must be ranked #1; got {:?}",
+        cands_book[0], "পড়া",
+        "With context বই, পড়া must be ranked #1; got {:?}",
         cands_book
     );
 
@@ -328,7 +328,7 @@ fn test_multi_token_context_and_beam_transliteration() {
 
     // 2. Full sentence beam search decoding
     let sentence = sugg.transliterate_phrase_or_sentence("ami banglay gaan gai");
-    assert!(sentence.contains("বাংলা") || sentence.contains("বাংলায়"));
+    assert!(sentence.contains("বাংলা") || sentence.contains("বাংলায়"));
     assert!(sentence.contains("গান"));
     assert!(sentence.contains("গাই"));
 }
@@ -475,16 +475,16 @@ fn test_natural_mistake_tolerance() {
 
     // 5. Bengali Glide Verbs
     let (cands_khawa, _) = sugg.suggest("khawa", true, true, &empty_memory);
-    assert!(cands_khawa.contains(&"খাওয়া".to_string()));
+    assert!(cands_khawa.contains(&"খাওয়া".to_string()));
 
     let (cands_dewa, _) = sugg.suggest("dewa", true, true, &empty_memory);
-    assert!(cands_dewa.contains(&"দেওয়া".to_string()));
+    assert!(cands_dewa.contains(&"দেওয়া".to_string()));
 
     let (cands_jawa, _) = sugg.suggest("jawa", true, true, &empty_memory);
-    assert!(cands_jawa.contains(&"যাওয়া".to_string()));
+    assert!(cands_jawa.contains(&"যাওয়া".to_string()));
 
     let (cands_pawa, _) = sugg.suggest("pawa", true, true, &empty_memory);
-    assert!(cands_pawa.contains(&"পাওয়া".to_string()));
+    assert!(cands_pawa.contains(&"পাওয়া".to_string()));
 }
 
 #[test]
@@ -530,8 +530,8 @@ fn test_complex_word_ergonomics_and_standards() {
 
     let (cands_biddaloy, _) = sugg.suggest("biddaloy", true, true, &empty_memory);
     assert!(
-        cands_biddaloy.contains(&"বিদ্যালয়".to_string())
-            || cands_biddaloy.contains(&"বিদ্যালয়".to_string())
+        cands_biddaloy.contains(&"বিদ্যালয়".to_string())
+            || cands_biddaloy.contains(&"বিদ্যালয়".to_string())
     );
 
     let (cands_jonne, _) = sugg.suggest("jonne", true, true, &empty_memory);
@@ -726,7 +726,7 @@ fn test_inflection_and_ranking_regressions() {
     assert_eq!(cands_tomra[0], "তোমরা");
 
     let (cands_gari, _) = sugg.suggest("gari", true, true, &empty_memory);
-    assert_eq!(cands_gari[0], "গাড়ি");
+    assert_eq!(cands_gari[0], "গাড়ি");
 
     let (cands_shob, _) = sugg.suggest("shob", true, true, &empty_memory);
     assert_eq!(cands_shob[0], "সব");
@@ -742,14 +742,14 @@ fn test_inflection_and_ranking_regressions() {
     assert_eq!(cands_boita[0], "বইটা");
 
     let (cands_garite, _) = sugg.suggest("garite", true, true, &empty_memory);
-    assert_eq!(cands_garite[0], "গাড়িতে");
+    assert_eq!(cands_garite[0], "গাড়িতে");
 
     // 4. Sound-law Stem Propagation on Inflected Words
     let (cands_manusher, _) = sugg.suggest("manusher", true, true, &empty_memory);
     assert_eq!(cands_manusher[0], "মানুষের");
 
     let (cands_porikkhay, _) = sugg.suggest("porikkhay", true, true, &empty_memory);
-    assert!(cands_porikkhay[0] == "পরীক্ষায়" || cands_porikkhay[0] == "পরীক্ষায়");
+    assert!(cands_porikkhay[0] == "পরীক্ষায়" || cands_porikkhay[0] == "পরীক্ষায়");
 
     // 5. Casual Phonetic Typing
     let (cands_ektu, _) = sugg.suggest("ektu", true, true, &empty_memory);
@@ -762,7 +762,7 @@ fn test_inflection_and_ranking_regressions() {
     assert_eq!(cands_bissho[0], "বিশ্ব");
 
     let (cands_ditiyo, _) = sugg.suggest("ditiyo", true, true, &empty_memory);
-    assert_eq!(cands_ditiyo[0], "দ্বিতীয়");
+    assert_eq!(cands_ditiyo[0], "দ্বিতীয়");
 
     let (cands_shikhok, _) = sugg.suggest("shikhok", true, true, &empty_memory);
     assert_eq!(cands_shikhok[0], "শিক্ষক");
@@ -806,7 +806,7 @@ fn test_inflection_and_ranking_regressions() {
     assert_eq!(cands_chhatro[0], "ছাত্রছাত্রীদেরকেও");
 
     let (cands_dhai, _) = sugg.suggest("dhai", true, true, &empty_memory);
-    assert_eq!(cands_dhai[0], "\u{0986}\u{09DC}\u{09BE}\u{0987}");
+    assert_eq!(cands_dhai[0], "\u{0986}\u{09A1}\u{09BC}\u{09BE}\u{0987}");
 
     // 8. Inflected Loanwords (computere -> কম্পিউটারে, fileti -> ফাইলটি)
     let (cands_comp, _) = sugg.suggest("computere", true, true, &empty_memory);
@@ -819,7 +819,7 @@ fn test_inflection_and_ranking_regressions() {
     assert!(cands_phone[0] == "স্মার্টফোনে" || cands_phone.contains(&"স্মার্টফোনে".to_string()));
 
     let (cands_chair, _) = sugg.suggest("chaire", false, true, &empty_memory);
-    assert_eq!(cands_chair[0], "চেয়ারে");
+    assert_eq!(cands_chair[0], "চেয়ারে");
 }
 
 #[test]
@@ -994,7 +994,7 @@ fn test_regional_dialect_and_chat_suite() {
         ("kortese", "করতেছে"),
         ("bolbone", "বলবোনে"),
         ("somossha", "সমস্যা"),
-        ("khaua", "খাওয়া"),
+        ("khaua", "খাওয়া"),
         ("shamnashamni", "সামনাসামনি"),
     ] {
         let (cands, _) = sugg.suggest(input, true, true, &empty_memory);

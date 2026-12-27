@@ -510,17 +510,17 @@ impl AnvayaAgreementEngine {
 
             // Read (পড়-)
             (
-                "porchen" | "porcho" | "porchis" | "পড়ছেন" | "পড়ছো" | "পড়ছিস",
+                "porchen" | "porcho" | "porchis" | "পড়ছেন" | "পড়ছো" | "পড়ছিস",
                 HonorificRegister::FormalHonorific,
-            ) => Some("পড়ছেন"),
+            ) => Some("পড়ছেন"),
             (
-                "porchen" | "porcho" | "porchis" | "পড়ছেন" | "পড়ছো" | "পড়ছিস",
+                "porchen" | "porcho" | "porchis" | "পড়ছেন" | "পড়ছো" | "পড়ছিস",
                 HonorificRegister::Familiar,
-            ) => Some("পড়ছো"),
+            ) => Some("পড়ছো"),
             (
-                "porchen" | "porcho" | "porchis" | "পড়ছেন" | "পড়ছো" | "পড়ছিস",
+                "porchen" | "porcho" | "porchis" | "পড়ছেন" | "পড়ছো" | "পড়ছিস",
                 HonorificRegister::Intimate,
-            ) => Some("পড়ছিস"),
+            ) => Some("পড়ছিস"),
 
             // Write Perfect (লিখ-)
             (
@@ -679,7 +679,7 @@ mod tests {
     #[test]
     fn test_anvaya_long_distance_sov() {
         // Long-distance formal agreement over 7+ words
-        let ctx_formal = &["আপনি", "কাল", "সকালে", "অফিসে", "আসার", "সময়", "সাবধানে"];
+        let ctx_formal = &["আপনি", "কাল", "সকালে", "অফিসে", "আসার", "সময়", "সাবধানে"];
         let state_formal = AnvayaAgreementEngine::extract_state(ctx_formal);
         assert_eq!(
             state_formal.honorific_tier,
@@ -689,7 +689,7 @@ mod tests {
         assert!(AnvayaAgreementEngine::compute_agreement_score(&state_formal, "আসবে") < -2.0);
 
         // Long-distance intimate agreement
-        let ctx_intimate = &["তুই", "কাল", "সকালে", "অফিসে", "আসার", "সময়", "সাবধানে"];
+        let ctx_intimate = &["তুই", "কাল", "সকালে", "অফিসে", "আসার", "সময়", "সাবধানে"];
         let state_intimate = AnvayaAgreementEngine::extract_state(ctx_intimate);
         assert_eq!(state_intimate.honorific_tier, HonorificRegister::Intimate);
         assert!(AnvayaAgreementEngine::compute_agreement_score(&state_intimate, "আসবি") > 2.0);
@@ -722,7 +722,7 @@ mod tests {
             VerbConjugationTier::Neutral
         );
         assert_eq!(
-            AnvayaAgreementEngine::classify_verb_tier("বাড়িতে"),
+            AnvayaAgreementEngine::classify_verb_tier("বাড়িতে"),
             VerbConjugationTier::Neutral
         );
         assert_eq!(
@@ -730,7 +730,7 @@ mod tests {
             0.0
         );
         assert_eq!(
-            AnvayaAgreementEngine::compute_agreement_score(&state_apni, "বাড়িতে"),
+            AnvayaAgreementEngine::compute_agreement_score(&state_apni, "বাড়িতে"),
             0.0
         );
 

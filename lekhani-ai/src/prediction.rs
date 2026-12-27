@@ -23,12 +23,12 @@ pub const BENGALI_IDIOM_PHRASES: &[(&[&str], &[&str])] = &[
     (&["কি"], &["অবস্থা", "খবর", "করছো"]),
     (&["কী"], &["অবস্থা", "খবর", "করছো"]),
     (&["চিল"], &["ব্রো", "করো"]),
-    (&["কিরে"], &["কোথায় তুই", "কি অবস্থা"]),
-    (&["কল"], &["দিচ্ছি", "দিস", "দিয়েছিলাম"]),
+    (&["কিরে"], &["কোথায় তুই", "কি অবস্থা"]),
+    (&["কল"], &["দিচ্ছি", "দিস", "দিয়েছিলাম"]),
     (&["মেসেজ"], &["দিচ্ছি", "দিস"]),
     (&["দেখা"], &["হবে", "করবো"]),
-    (&["কোথায়"], &["তুই", "তুমি", "আছো"]),
-    (&["বাসায়"], &["আছি", "যাচ্ছি"]),
+    (&["কোথায়"], &["তুই", "তুমি", "আছো"]),
+    (&["বাসায়"], &["আছি", "যাচ্ছি"]),
 ];
 
 /// High-confidence formal / journalistic / academic / legal register phrase continuations.
@@ -381,7 +381,7 @@ mod tests {
         let preds_ami = predictor.predict_next(&["আমি"], 5);
         assert!(!preds_ami.is_empty());
         assert!(
-            preds_ami.contains(&"বাসায়".to_string())
+            preds_ami.contains(&"বাসায়".to_string())
                 || preds_ami.contains(&"অফিসে".to_string())
                 || preds_ami.contains(&"মনে".to_string())
                 || preds_ami.contains(&"জানি".to_string())

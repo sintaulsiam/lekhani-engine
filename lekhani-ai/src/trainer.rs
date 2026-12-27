@@ -1665,10 +1665,28 @@ pub mod chars {
     }
 
     pub fn canonicalize_bengali_str(text: &str) -> String {
-        text.replace("\u{09a1}\u{09bc}", "\u{09dc}") // ড়
-            .replace("\u{09a2}\u{09bc}", "\u{09dd}") // ঢ়
-            .replace("\u{09af}\u{09bc}", "\u{09df}") // য়
-            .replace("\u{0985}\u{09be}", "\u{0986}") // অ + া -> আ
+        let mut out = text
+            .replace('\u{09dc}', "\u{09a1}\u{09bc}") // ড় -> ড + ় (Unicode NFC)
+            .replace('\u{09dd}', "\u{09a2}\u{09bc}") // ঢ় -> ঢ + ় (Unicode NFC)
+            .replace('\u{09df}', "\u{09af}\u{09bc}") // য় -> য + ় (Unicode NFC)
+            .replace("\u{09a4}\u{09cd}\u{200d}", "\u{09ce}") // legacy ত্‍ -> ৎ
+            .replace("\u{09c7}\u{09be}", "\u{09cb}") // ে + া -> ো
+            .replace("\u{09c7}\u{09d7}", "\u{09cc}") // ে + ৗ -> ৌ
+            .replace("\u{0985}\u{09be}", "\u{0986}"); // অ + া -> আ
+        if out.contains('\u{0981}') {
+            out = out
+                .replace("ঁা", "াঁ")
+                .replace("ঁি", "িঁ")
+                .replace("ঁী", "ীঁ")
+                .replace("ঁু", "ুঁ")
+                .replace("ঁূ", "ূঁ")
+                .replace("ঁৃ", "ৃঁ")
+                .replace("ঁে", "েঁ")
+                .replace("ঁৈ", "ৈঁ")
+                .replace("ঁো", "োঁ")
+                .replace("ঁৌ", "ৌঁ");
+        }
+        out
     }
 }
 
@@ -1679,10 +1697,10 @@ mod tests {
     #[test]
     fn test_corpus_training() {
         let mut trainer = CorpusTrainer::new();
-        trainer.train_text("আমি বাংলায় গান গাই। আমি ভাত খাচ্ছি।");
+        trainer.train_text("আমি বাংলায় গান গাই। আমি ভাত খাচ্ছি।");
 
         assert!(trainer.unigram_counts.contains_key("আমি"));
-        assert!(trainer.unigram_counts.contains_key("বাংলায়"));
+        assert!(trainer.unigram_counts.contains_key("বাংলায়"));
         assert!(trainer.unigram_counts.contains_key("গান"));
         assert!(trainer.unigram_counts.contains_key("গাই"));
         assert!(trainer.unigram_counts.contains_key("ভাত"));
@@ -1693,7 +1711,7 @@ mod tests {
         assert_eq!(
             *trainer
                 .bigram_counts
-                .get(&("বাংলায়".to_string(), "গান".to_string()))
+                .get(&("বাংলায়".to_string(), "গান".to_string()))
                 .unwrap(),
             1
         );
@@ -1703,17 +1721,17 @@ mod tests {
         assert!(compiled
             .bigrams
             .iter()
-            .any(|(w1, w2, _)| w1 == "বাংলায়" && w2 == "গান"));
+            .any(|(w1, w2, _)| w1 == "বাংলায়" && w2 == "গান"));
         assert!(compiled
             .trigrams
             .iter()
-            .any(|(w1, w2, w3, _)| w1 == "বাংলায়" && w2 == "গান" && w3 == "গাই"));
+            .any(|(w1, w2, w3, _)| w1 == "বাংলায়" && w2 == "গান" && w3 == "গাই"));
     }
 
     #[test]
     fn test_binary_roundtrip() {
         let mut trainer = CorpusTrainer::new();
-        trainer.train_text("আমি বাংলায় গান গাই। আমি ভাত খাচ্ছি।");
+        trainer.train_text("আমি বাংলায় গান গাই। আমি ভাত খাচ্ছি।");
         let compiled = trainer.compile();
 
         let bytes = compiled.to_binary();
@@ -1810,20 +1828,20 @@ mod tests {
     #[test]
     fn test_decomposed_nukta_canonicalization_during_training() {
         let mut trainer = CorpusTrainer::new();
-        // Train text containing decomposed nuktas (ড + ় -> ড়) and (অ + া -> আ)
-        let decomposed_text = "ব\u{09a1}\u{09bc} গাছ। \u{0985}\u{09be}মি আসছি।";
-        trainer.train_text(decomposed_text);
+        // Train text containing atomic nukta (ড় -> ড + ় per Unicode NFC) and (অ + া -> আ)
+        let mixed_text = "ব\u{09dc} গাছ। \u{0985}\u{09be}মি আসছি।";
+        trainer.train_text(mixed_text);
         assert!(
-            trainer.unigram_counts.contains_key("বড়"),
-            "Must be canonicalized to atomic U+09DC ড়"
+            trainer.unigram_counts.contains_key("ব\u{09a1}\u{09bc}"),
+            "Must be canonicalized to Unicode NFC decomposed ড + ়"
         );
         assert!(
             trainer.unigram_counts.contains_key("আমি"),
             "Must be canonicalized to atomic U+0986 আ"
         );
         assert!(
-            !trainer.unigram_counts.contains_key("ব\u{09a1}\u{09bc}"),
-            "Decomposed token must not exist in LM vocab"
+            !trainer.unigram_counts.contains_key("ব\u{09dc}"),
+            "Composition-excluded U+09DC must not exist in LM vocab"
         );
     }
 }

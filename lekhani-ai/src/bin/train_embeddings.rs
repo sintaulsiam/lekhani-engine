@@ -46,7 +46,8 @@ fn main() -> anyhow::Result<()> {
                     || c == ','
             });
             if !tok.is_empty() && !is_junk_token(tok) {
-                *unigram_counts.entry(tok.to_string()).or_insert(0) += 1;
+                let canon = lekhani_ai::trainer::chars::canonicalize_bengali_str(tok);
+                *unigram_counts.entry(canon).or_insert(0) += 1;
                 total_tokens += 1;
             }
         }
@@ -97,7 +98,8 @@ fn main() -> anyhow::Result<()> {
                     || c == '"'
                     || c == ','
             });
-            if let Some(&id) = word_to_id.get(tok) {
+            let canon = lekhani_ai::trainer::chars::canonicalize_bengali_str(tok);
+            if let Some(&id) = word_to_id.get(canon.as_str()) {
                 sentence_ids.push(id);
             }
         }
@@ -258,7 +260,7 @@ fn main() -> anyhow::Result<()> {
         ("আজ", "কাল"),
         ("ভালো", "সুন্দর"),
         ("ভাত", "খাবার"),
-        ("বই", "পড়া"),
+        ("বই", "পড়া"),
         ("বাংলাদেশ", "ঢাকা"),
         ("কেমন", "আছেন"),
         ("খারাপ", "ভালো"),

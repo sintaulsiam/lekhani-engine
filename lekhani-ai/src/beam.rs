@@ -142,7 +142,7 @@ mod tests {
         let token_options = vec![
             vec!["আমি".to_string()],
             vec!["শার্ট".to_string(), "শিরত".to_string()],
-            vec!["পড়া".to_string(), "পরা".to_string()], // should choose "পরা" following "শার্ট"
+            vec!["পড়া".to_string(), "পরা".to_string()], // should choose "পরা" following "শার্ট"
         ];
 
         let decoded = decoder.decode(&token_options);

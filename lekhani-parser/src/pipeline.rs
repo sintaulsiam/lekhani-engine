@@ -29,12 +29,10 @@ impl<'a> TransliterationPipeline<'a> {
         let effective_input = normalize_chandra_latin(input);
 
         // Stage 2: Grammar transliteration
-        let has_combining = self.parser.transliterate_grammar(&effective_input, output);
+        let _has_combining = self.parser.transliterate_grammar(&effective_input, output);
 
-        // Stage 3: Unicode canonical combining mark sequencing
-        if has_combining {
-            canonicalize_combining_marks(output);
-        }
+        // Stage 3: Unicode NFC canonicalization & combining mark sequencing
+        canonicalize_combining_marks(output);
     }
 
     /// Run the raw grammar pipeline without post-canonicalization.
