@@ -193,10 +193,12 @@ impl SpatialTouchModel {
         }
         self.harvest_active_offsets();
         self.active_profile = next;
+        // Drop previous layout's key geometries immediately so subsequent
+        // update_geometry() calls never harvest stale keys into the new profile.
+        self.keys.clear();
         self.profiles
             .entry(self.active_profile.clone())
             .or_insert_with(|| HashMap::with_capacity(40));
-        self.apply_active_offsets();
     }
 
     /// Returns the active calibration profile key.
@@ -210,7 +212,10 @@ impl SpatialTouchModel {
             .entry(self.active_profile.clone())
             .or_insert_with(|| HashMap::with_capacity(40));
         for key in &self.keys {
-            offsets.insert(key.label.clone(), key.get_relative_offsets());
+            let (dx, dy) = key.get_relative_offsets();
+            if dx.abs() > 1e-6 || dy.abs() > 1e-6 {
+                offsets.insert(key.label.clone(), (dx, dy));
+            }
         }
     }
 
@@ -228,8 +233,9 @@ impl SpatialTouchModel {
     /// Updates pre-computed key geometries on keyboard dimension/layout change,
     /// while preserving personal touch calibration offsets for the active profile.
     pub fn update_geometry(&mut self, configs: Vec<KeyGeometry>) {
-        self.harvest_active_offsets();
-
+        // NOTE: Do NOT call harvest_active_offsets() here — record_touch_sample()
+        // writes directly into self.profiles[active_profile], and harvesting here
+        // would leak keys from the previous layout into the newly selected profile.
         self.keys.clear();
         self.keys.reserve(configs.len());
         let offsets = self.profiles.get(&self.active_profile);
@@ -249,12 +255,23 @@ impl SpatialTouchModel {
     }
 
     /// Exports all learned profile-keyed calibration offsets to a compact JSON string.
-    /// Empty profiles are omitted so an uncalibrated model exports `"{}"`.
+    /// Zero-offset keys and empty profiles are omitted so an uncalibrated model exports `"{}"`.
     pub fn export_calibration_json(&self) -> String {
-        let non_empty: HashMap<&String, &HashMap<String, (f32, f32)>> = self
+        let non_empty: HashMap<&String, HashMap<&String, (f32, f32)>> = self
             .profiles
             .iter()
-            .filter(|(_, offsets)| !offsets.is_empty())
+            .filter_map(|(profile, offsets)| {
+                let filtered: HashMap<&String, (f32, f32)> = offsets
+                    .iter()
+                    .filter(|(_, &(dx, dy))| dx.abs() > 1e-6 || dy.abs() > 1e-6)
+                    .map(|(k, &v)| (k, v))
+                    .collect();
+                if filtered.is_empty() {
+                    None
+                } else {
+                    Some((profile, filtered))
+                }
+            })
             .collect();
         serde_json::to_string(&non_empty).unwrap_or_else(|_| "{}".to_string())
     }
@@ -418,5 +435,28 @@ mod tests {
         assert_eq!(restored.log_prob_for_key("unknown", 0.0, 0.0), -20.0);
         assert!(restored.import_calibration_json("{}"));
         assert_eq!(restored.export_calibration_json(), "{}");
+
+        // Switching profiles + updating geometry must never leak previous layout keys
+        let mut isolated = SpatialTouchModel::new();
+        isolated.set_profile("Probhat_port");
+        isolated.update_geometry(vec![KeyGeometry {
+            label: "ক".to_string(),
+            center_x: 50.0,
+            center_y: 100.0,
+            width: 40.0,
+            height: 50.0,
+        }]);
+        isolated.record_touch_sample("ক", 56.0, 96.0);
+        isolated.set_profile("English_port");
+        isolated.update_geometry(vec![KeyGeometry {
+            label: "a".to_string(),
+            center_x: 50.0,
+            center_y: 100.0,
+            width: 40.0,
+            height: 50.0,
+        }]);
+        let exported = isolated.export_calibration_json();
+        assert!(exported.contains("Probhat_port"));
+        assert!(!exported.contains("English_port"));
     }
 }
