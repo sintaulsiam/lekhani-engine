@@ -262,10 +262,16 @@ impl SpatialTouchModel {
     /// Imports calibration offsets from JSON and updates active keys.
     /// Accepts both profile-keyed JSON (`{ "avro_portrait": { "a": [dx, dy] } }`)
     /// and legacy flat JSON (`{ "a": [dx, dy] }`, loaded into the active profile).
+    /// Passing an empty object (`"{}"`) clears all learned calibration profiles.
     pub fn import_calibration_json(&mut self, json_str: &str) -> bool {
         if let Ok(nested) =
             serde_json::from_str::<HashMap<String, HashMap<String, (f32, f32)>>>(json_str)
         {
+            if nested.is_empty() {
+                self.profiles.clear();
+                self.apply_active_offsets();
+                return true;
+            }
             for (profile, map) in nested {
                 let target = self
                     .profiles
@@ -410,5 +416,7 @@ mod tests {
         assert!(restored.import_calibration_json(&json));
         assert!(restored.log_prob_for_key("a", 58.0, 104.0) > -20.0);
         assert_eq!(restored.log_prob_for_key("unknown", 0.0, 0.0), -20.0);
+        assert!(restored.import_calibration_json("{}"));
+        assert_eq!(restored.export_calibration_json(), "{}");
     }
 }
