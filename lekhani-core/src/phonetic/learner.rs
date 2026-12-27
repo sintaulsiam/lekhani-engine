@@ -272,8 +272,18 @@ impl AutonomousLearner {
         let lower = clean_buf.to_ascii_lowercase();
         let cand_owned = clean_cand.into_owned();
         if lower != clean_buf.as_ref() {
+            let lower_key = format!("{}\t{}", lower, cand_owned);
+            *self
+                .candidate_selection_counts
+                .entry(lower_key)
+                .or_insert(0) += 1;
             self.candidate_memory.insert(lower, cand_owned.clone());
         }
+        let count_key = format!("{}\t{}", clean_buf, cand_owned);
+        *self
+            .candidate_selection_counts
+            .entry(count_key)
+            .or_insert(0) += 1;
         self.candidate_memory
             .insert(clean_buf.into_owned(), cand_owned);
         self.dirty = true;
