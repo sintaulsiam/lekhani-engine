@@ -481,7 +481,7 @@ pub fn generate_phonetic_variants(input: &str) -> Vec<String> {
 
     let mut p1_vec: Vec<((isize, usize, isize, usize), String)> =
         pass1.into_iter().map(|s| (compute_score(&s), s)).collect();
-    p1_vec.sort_unstable_by_key(|a| a.0);
+    p1_vec.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
     // 3. Second pass for compounding sound laws on top sorted candidates
     let mut pass2 = HashSet::with_capacity(64);
@@ -494,14 +494,14 @@ pub fn generate_phonetic_variants(input: &str) -> Vec<String> {
         .filter(|v| !p1_vec.iter().any(|(_, s)| s == v))
         .map(|s| (compute_score(&s), s))
         .collect();
-    p2_vec.sort_unstable_by_key(|a| a.0);
+    p2_vec.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
-    p1_vec.truncate(10);
+    p1_vec.truncate(16);
     p2_vec.truncate(8);
 
     let mut res: Vec<String> = p1_vec.into_iter().map(|(_, s)| s).collect();
     res.extend(p2_vec.into_iter().map(|(_, s)| s));
-    res.truncate(18);
+    res.truncate(24);
     res
 }
 
