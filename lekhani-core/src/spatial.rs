@@ -249,8 +249,14 @@ impl SpatialTouchModel {
     }
 
     /// Exports all learned profile-keyed calibration offsets to a compact JSON string.
+    /// Empty profiles are omitted so an uncalibrated model exports `"{}"`.
     pub fn export_calibration_json(&self) -> String {
-        serde_json::to_string(&self.profiles).unwrap_or_else(|_| "{}".to_string())
+        let non_empty: HashMap<&String, &HashMap<String, (f32, f32)>> = self
+            .profiles
+            .iter()
+            .filter(|(_, offsets)| !offsets.is_empty())
+            .collect();
+        serde_json::to_string(&non_empty).unwrap_or_else(|_| "{}".to_string())
     }
 
     /// Imports calibration offsets from JSON and updates active keys.
