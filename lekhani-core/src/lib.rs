@@ -12,6 +12,7 @@ pub mod morpheme;
 pub mod ngram;
 pub mod personas;
 pub mod phonetic;
+pub mod probaho;
 pub mod session;
 pub mod snippets;
 pub mod spatial;
