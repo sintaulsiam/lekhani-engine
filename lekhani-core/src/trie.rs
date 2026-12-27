@@ -123,12 +123,13 @@ impl MmapTrieBacking {
             ));
         }
         // Validate UTF-8 buffer once up front.
-        let buf_str = std::str::from_utf8(&mmap[buf_offset..buf_offset + buf_len]).map_err(|e| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("Invalid UTF-8 in trie buffer: {}", e),
-            )
-        })?;
+        let buf_str =
+            std::str::from_utf8(&mmap[buf_offset..buf_offset + buf_len]).map_err(|e| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("Invalid UTF-8 in trie buffer: {}", e),
+                )
+            })?;
         // Bounds-check and UTF-8 char-boundary-check every entry once so `word_at` never panics.
         for i in 0..entry_count {
             let off = Self::HEADER_LEN + i * Self::ENTRY_LEN;

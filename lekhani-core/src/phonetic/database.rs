@@ -197,12 +197,8 @@ impl CompactSkeletonIndex {
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("skeleton_index");
-        let tmp_path = path_ref.with_file_name(format!(
-            ".{}.tmp.{}.{}",
-            file_name,
-            std::process::id(),
-            seq
-        ));
+        let tmp_path =
+            path_ref.with_file_name(format!(".{}.tmp.{}.{}", file_name, std::process::id(), seq));
 
         let write_res = (|| {
             let mut f = std::fs::File::create(&tmp_path)?;

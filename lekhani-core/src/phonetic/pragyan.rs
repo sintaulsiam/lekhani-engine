@@ -226,7 +226,11 @@ impl MmapPragyanContexts {
             let entries_end = e_off.checked_add(entries_bytes).ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, "PRGY e_off overflow")
             })?;
-            if e_off < header_end || entries_end > mmap.len() || t_off < header_end || t_off > mmap.len() {
+            if e_off < header_end
+                || entries_end > mmap.len()
+                || t_off < header_end
+                || t_off > mmap.len()
+            {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     "PRGY level table offset out of bounds",

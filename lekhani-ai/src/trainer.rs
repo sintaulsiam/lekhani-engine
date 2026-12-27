@@ -574,20 +574,16 @@ impl TrainedLanguageModelData {
                 Some(0),
             )
         };
-        let (unigram_bytes, bigram_bytes, trigram_bytes, fourgram_bytes) = match (
-            unigram_bytes,
-            bigram_bytes,
-            trigram_bytes,
-            fourgram_bytes,
-        ) {
-            (Some(u), Some(b), Some(t), Some(f)) => (u, b, t, f),
-            _ => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "Binary language model section size overflow",
-                ));
-            }
-        };
+        let (unigram_bytes, bigram_bytes, trigram_bytes, fourgram_bytes) =
+            match (unigram_bytes, bigram_bytes, trigram_bytes, fourgram_bytes) {
+                (Some(u), Some(b), Some(t), Some(f)) => (u, b, t, f),
+                _ => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "Binary language model section size overflow",
+                    ));
+                }
+            };
         let expected_size = header_size
             .checked_add(vocab_bytes)
             .and_then(|s| s.checked_add(unigram_bytes))
