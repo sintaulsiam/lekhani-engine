@@ -147,7 +147,8 @@ fn test_avro_strict_raw_parser_fidelity() {
         ("rrbh", "র্ভ"),
         ("rrm", "র্ম"),
         ("rrz", "র্য"),
-        ("rrr", "র্র"),
+        // Matches data/avrophonetic.json rule: rr -> র্ has {!exact suffix: "r"}, so "rrr" produces "ররর".
+        ("rrr", "ররর"),
         ("rrl", "র্ল"),
         ("rrsh", "র্শ"),
         ("rrSh", "র্ষ"),
