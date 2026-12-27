@@ -2528,6 +2528,7 @@ impl PhoneticSuggestion {
                         .map(|(t, _, _)| !t.contains('্'))
                         .unwrap_or(false)));
 
+        let mut preferred_slot0_locked = should_lock_direct;
         if should_lock_direct {
             if let Some(pos) = scored_candidates
                 .iter()
@@ -2541,24 +2542,24 @@ impl PhoneticSuggestion {
         } else if let Some(ref pref) = preferred_word {
             // Supervised override, autocorrect, or remembered candidate takes Slot 0
             if let Some(pos) = scored_candidates.iter().position(|(t, _, _)| t == pref) {
+                let is_memory_or_ac = candidate_memory.get(term).is_some()
+                    || candidate_memory.get(middle).is_some()
+                    || learner_guard.as_ref().is_some_and(|l| {
+                        l.candidate_memory.contains_key(term)
+                            || l.candidate_memory.contains_key(middle)
+                    })
+                    || self
+                        .database
+                        .get_autocorrect_raw_filtered(middle, self.config.enable_banglish_shorthand)
+                        .is_some()
+                    || preferred_override.as_ref().is_some_and(|o| o == pref)
+                    || preferred_loanword.as_ref().is_some_and(|l| l == pref);
+                if is_memory_or_ac {
+                    preferred_slot0_locked = true;
+                }
                 if pos > 0 {
                     let top_score = scored_candidates[0].1;
                     let pref_score = scored_candidates[pos].1;
-                    let is_memory_or_ac = candidate_memory.get(term).is_some()
-                        || candidate_memory.get(middle).is_some()
-                        || learner_guard.as_ref().is_some_and(|l| {
-                            l.candidate_memory.contains_key(term)
-                                || l.candidate_memory.contains_key(middle)
-                        })
-                        || self
-                            .database
-                            .get_autocorrect_raw_filtered(
-                                middle,
-                                self.config.enable_banglish_shorthand,
-                            )
-                            .is_some()
-                        || preferred_override.as_ref().is_some_and(|o| o == pref)
-                        || preferred_loanword.as_ref().is_some_and(|l| l == pref);
                     if is_memory_or_ac || pref_score + 1000 >= top_score {
                         let mut fav = scored_candidates.remove(pos);
                         fav.2.is_exact_phonetic = 1.0;
@@ -2578,7 +2579,7 @@ impl PhoneticSuggestion {
         let mut explicit_o_promoted = false;
         if is_explicit_o_ending {
             scored_candidates.retain(|(t, _, _)| !t.ends_with("বও") && !t.ends_with("ছও"));
-            if middle.ends_with("cho") && preferred_override.is_none() {
+            if middle.ends_with("cho") && !preferred_slot0_locked && preferred_override.is_none() {
                 let morph_analyzer = crate::morpheme::BengaliMorphAnalyzer::new();
                 if let Some(pos) = scored_candidates.iter().position(|(t, _, _)| {
                     t.ends_with('ো')
