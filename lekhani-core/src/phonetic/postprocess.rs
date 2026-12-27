@@ -254,6 +254,113 @@ impl BigramMemoryStore {
     }
 }
 
+/// Returns a borrowed slice when `s` contains no ASCII uppercase bytes, allocating only otherwise.
+#[inline]
+pub fn ascii_lower_cow(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.bytes().any(|b| b.is_ascii_uppercase()) {
+        std::borrow::Cow::Owned(s.to_ascii_lowercase())
+    } else {
+        std::borrow::Cow::Borrowed(s)
+    }
+}
+
+/// Checks whether two Bengali candidate words share compatible initial phonetic classes,
+/// distinguishing authentic homophones from fat-finger QWERTY substitutions.
+pub fn are_phonetically_compatible(w1: &str, w2: &str) -> bool {
+    let c1 = match w1.chars().next() {
+        Some(c) => c,
+        None => return true,
+    };
+    let c2 = match w2.chars().next() {
+        Some(c) => c,
+        None => return true,
+    };
+    if c1 == c2 {
+        return true;
+    }
+    let is_sibilant = |c| c == 'স' || c == 'শ' || c == 'ষ';
+    if is_sibilant(c1) && is_sibilant(c2) {
+        return true;
+    }
+    let is_rhotic = |c| c == 'র' || c == 'ড়' || c == 'ঢ়';
+    if is_rhotic(c1) && is_rhotic(c2) {
+        return true;
+    }
+    let is_nasal = |c| c == 'ন' || c == 'ণ' || c == 'ঙ' || c == 'ঞ' || c == 'ং';
+    if is_nasal(c1) && is_nasal(c2) {
+        return true;
+    }
+    let is_ja_ya = |c| c == 'জ' || c == 'য' || c == 'য়';
+    if is_ja_ya(c1) && is_ja_ya(c2) {
+        return true;
+    }
+    let is_dental_retroflex_t = |c| c == 'ত' || c == 'ট' || c == 'ৎ' || c == 'থ' || c == 'ঠ';
+    if is_dental_retroflex_t(c1) && is_dental_retroflex_t(c2) {
+        return true;
+    }
+    let is_dental_retroflex_d = |c| c == 'দ' || c == 'ড' || c == 'ধ' || c == 'ঢ';
+    if is_dental_retroflex_d(c1) && is_dental_retroflex_d(c2) {
+        return true;
+    }
+    let is_palatal = |c| c == 'চ' || c == 'ছ';
+    if is_palatal(c1) && is_palatal(c2) {
+        return true;
+    }
+    let is_velar = |c| c == 'ক' || c == 'খ' || c == 'গ' || c == 'ঘ';
+    if is_velar(c1) && is_velar(c2) {
+        return true;
+    }
+    let is_labial = |c| c == 'প' || c == 'ফ' || c == 'ব' || c == 'ভ';
+    if is_labial(c1) && is_labial(c2) {
+        return true;
+    }
+    let is_vowel = |c| "অআইঈউঊঋএঐওঔািীুূৃেৈোৌ".contains(c);
+    is_vowel(c1) && is_vowel(c2)
+}
+
+/// Returns true if `s` looks like a pure emoji / symbol suggestion (non-alphanumeric, non-Bengali).
+pub fn is_emoji_candidate(s: &str) -> bool {
+    !s.is_empty()
+        && !s.is_ascii()
+        && !s
+            .chars()
+            .any(|c| ('\u{0980}'..='\u{09FF}').contains(&c) || c.is_alphanumeric())
+}
+
+/// Shared emoji hint policy across phonetic Smart layouts:
+/// - Hidden when `allow_emoji` is false (Classic mode, private/incognito, Formal tone).
+/// - Otherwise keeps at most 1 matching emoji in a trailing slot (`index >= 3`).
+pub fn apply_emoji_hint_hygiene(
+    db: &PhoneticDatabase,
+    allow_emoji: bool,
+    candidates: &mut Vec<String>,
+) {
+    let mut existing_emoji: Option<String> = None;
+    candidates.retain(|c| {
+        if is_emoji_candidate(c) {
+            if existing_emoji.is_none() {
+                existing_emoji = Some(c.clone());
+            }
+            false
+        } else {
+            true
+        }
+    });
+    if !allow_emoji {
+        return;
+    }
+    let emoji = existing_emoji.or_else(|| {
+        let top_bn = candidates.first().filter(|w| {
+            !w.is_ascii() && (db.is_exact_dictionary_word(w) || db.trie.contains_exact(w))
+        })?;
+        db.lookup_emoji_keywords(top_bn).into_iter().next()
+    });
+    if let Some(em) = emoji {
+        let target_idx = candidates.len().min(3);
+        candidates.insert(target_idx, em);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

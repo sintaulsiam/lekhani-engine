@@ -24,6 +24,7 @@ pub use learner::AutonomousLearner;
 pub use method::PhoneticMethod;
 pub use overrides::{OverrideCandidate, OverrideEntry, ZeroCopyOverrides};
 pub use postprocess::{
+    apply_emoji_hint_hygiene, are_phonetically_compatible, ascii_lower_cow, is_emoji_candidate,
     prune_unreduced_duplicate_noise, BigramMemoryStore, IncrementalPrefixCursor,
 };
 pub use pragyan::{JointUnitLM, PragyanConfig, PragyanEngine, UnitVocab};

@@ -5,6 +5,7 @@ pub mod chars;
 pub mod conjuncts;
 pub mod converter;
 pub mod emojis;
+pub mod english;
 pub mod fixed;
 pub mod fs;
 pub mod keycodes;
