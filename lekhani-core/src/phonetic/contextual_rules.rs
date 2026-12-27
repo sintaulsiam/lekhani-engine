@@ -235,6 +235,10 @@ pub fn apply_contextual_homophone_rules_with_right(
         Some("কাঁদা")
     } else if lower == "ashbi" && has_ctx(&["তুই", "কখন"]) {
         Some("আসবি")
+    } else if (lower == "jash" || lower == "jas")
+        && has_ctx(&["তুই", "তোরা", "কখন", "কোথায়", "কোথায়", "কেন"])
+    {
+        Some("যাস")
     } else if lower == "ase" && has_ctx(&["খবর", "সমস্যা", "টাকা", "কাজ", "সময়", "কথা"])
     {
         Some("আছে")
