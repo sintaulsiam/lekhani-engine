@@ -165,9 +165,13 @@ pub fn realize_path(path: &Stage1Path) -> LpsCandidate {
 
     let n = path.units.len();
     let mut i = 0;
+    let mut pending_chandra = false;
 
     while i < n {
         let has_chandra = path.has_chandrabindu.get(i).copied().unwrap_or(false);
+        if has_chandra {
+            pending_chandra = true;
+        }
 
         match &path.units[i] {
             PronunciationUnit::ZWJ => {
@@ -179,18 +183,27 @@ pub fn realize_path(path: &Stage1Path) -> LpsCandidate {
                 i += 1;
             }
             PronunciationUnit::Literal(lit) => {
-                out.push_str(lit);
-                if has_chandra {
+                if pending_chandra {
                     out.push('ঁ');
+                    pending_chandra = false;
                 }
+                out.push_str(lit);
                 i += 1;
             }
             PronunciationUnit::EnglishRun(eng) => {
+                if pending_chandra {
+                    out.push('ঁ');
+                    pending_chandra = false;
+                }
                 out.push_str(eng);
                 i += 1;
             }
             PronunciationUnit::INH | PronunciationUnit::SPLIT => {
-                // Syllable boundary / split marker; emits no visual glyph
+                // Syllable boundary / split marker; flush any pending chandrabindu before boundary
+                if pending_chandra {
+                    out.push('ঁ');
+                    pending_chandra = false;
+                }
                 i += 1;
             }
             PronunciationUnit::HAL => {
@@ -209,8 +222,9 @@ pub fn realize_path(path: &Stage1Path) -> LpsCandidate {
                     *dependent
                 };
                 out.push_str(v_glyph);
-                if has_chandra {
+                if pending_chandra {
                     out.push('ঁ');
+                    pending_chandra = false;
                 }
                 i += 1;
             }
@@ -225,9 +239,14 @@ pub fn realize_path(path: &Stage1Path) -> LpsCandidate {
                         active: ref next_c, ..
                     } = path.units[i + 1]
                     {
-                        if next_c != "র" && next_c != "ড়" && next_c != "ঢ়" && next_c != "্য"
+                        if next_c != "র"
+                            && next_c != "ড়"
+                            && next_c != "ঢ়"
+                            && next_c != "\u{09DC}"
+                            && next_c != "\u{09DD}"
+                            && next_c != "্য"
                         {
-                            // Render reph: র + ্ + C
+                            // Render reph: র + ্ + C (preserve pending_chandra for the syllable nucleus)
                             out.push('র');
                             out.push('্');
                             i += 1;
@@ -263,17 +282,30 @@ pub fn realize_path(path: &Stage1Path) -> LpsCandidate {
                     });
                 }
 
-                if has_chandra {
-                    out.push('ঁ');
-                }
+                let next_is_dep_vowel = i + 1 < n
+                    && matches!(
+                        path.units[i + 1],
+                        PronunciationUnit::Vowel {
+                            active_independent: false,
+                            ..
+                        }
+                    );
 
                 if form_cluster {
+                    // Defer chandrabindu until after the cluster / vowel nucleus
                     out.push('্');
+                } else if pending_chandra && !forced_hasanta && !next_is_dep_vowel {
+                    out.push('ঁ');
+                    pending_chandra = false;
                 }
 
                 i += 1;
             }
         }
+    }
+
+    if pending_chandra {
+        out.push('ঁ');
     }
 
     LpsCandidate {

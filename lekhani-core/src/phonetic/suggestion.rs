@@ -3039,7 +3039,7 @@ impl PhoneticSuggestion {
             }
 
             // 3. English Loanword Initial 'au' -> 'o' resolution (auxfordey -> oxfordey -> অক্সফোর্ডে)
-            if lower_term.starts_with("au") && lower_term.len() >= 4 {
+            if !has_override && lower_term.starts_with("au") && lower_term.len() >= 4 {
                 let o_form = lower_term.replacen("au", "o", 1);
                 let empty_mem = hashbrown::HashMap::new();
                 let (o_cands, _) = self.suggest(&o_form, false, true, &empty_mem);
@@ -3053,8 +3053,18 @@ impl PhoneticSuggestion {
                 }
             }
 
-            // 4. Intelligent Contextual Reranker
-            super::reranker::CandidateReranker::rerank(&lower_term, &mut final_candidates, self);
+            // 4. Intelligent Contextual Reranker (do not override explicit user favorite in candidate_memory)
+            let has_user_favorite = candidate_memory.contains_key(term)
+                || candidate_memory.contains_key(middle)
+                || candidate_memory.contains_key(&phonetic)
+                || candidate_memory.contains_key(&lower_term);
+            if !has_user_favorite {
+                super::reranker::CandidateReranker::rerank(
+                    &lower_term,
+                    &mut final_candidates,
+                    self,
+                );
+            }
 
             self.is_reranking = false;
         }

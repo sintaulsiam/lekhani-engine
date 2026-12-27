@@ -5,6 +5,7 @@ use std::path::PathBuf;
 #[test]
 fn test_phonetic_eval_baseline_guard() {
     let gold_candidates = [
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/eval/phonetic_gold.tsv"),
         PathBuf::from("data/eval/phonetic_gold.tsv"),
         PathBuf::from("../data/eval/phonetic_gold.tsv"),
         PathBuf::from("../../data/eval/phonetic_gold.tsv"),
@@ -292,12 +293,15 @@ fn test_dakshina_baseline_gate_against_json() {
         None => return,
     };
 
-    let test_candidates = [
+    let mut test_candidates = vec![
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/eval/bn.translit.sampled.test.tsv"),
         PathBuf::from("data/eval/bn.translit.sampled.test.tsv"),
         PathBuf::from("../data/eval/bn.translit.sampled.test.tsv"),
         PathBuf::from("../../data/eval/bn.translit.sampled.test.tsv"),
-        PathBuf::from("/home/smsiam/.gemini/antigravity-ide/brain/6e8f5951-b148-4374-87c2-2e54e03df641/scratch/dakshina/dakshina_dataset_v1.0/bn/lexicons/bn.translit.sampled.test.tsv"),
     ];
+    if let Ok(env_path) = std::env::var("DAKSHINA_PATH") {
+        test_candidates.push(PathBuf::from(env_path));
+    }
     let test_path = match test_candidates.iter().find(|p| p.exists()) {
         Some(p) => p.clone(),
         None => return,

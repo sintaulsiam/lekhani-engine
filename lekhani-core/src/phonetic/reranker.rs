@@ -32,7 +32,7 @@ impl CandidateReranker {
             input
         };
 
-        // Supervised phonetic override or autocorrect has absolute authority; never demote or disrupt it
+        // Supervised phonetic override, autocorrect, or explicit user learner memory has absolute authority
         if suggestion.database.lookup_override(lower).is_some()
             || suggestion.database.lookup_override(input).is_some()
             || suggestion
@@ -40,6 +40,17 @@ impl CandidateReranker {
                 .get_autocorrect_raw_filtered(input, suggestion.config.enable_banglish_shorthand)
                 .is_some()
             || lekhani_parser::has_explicit_avro_intent(input)
+            || suggestion
+                .database
+                .learner
+                .try_read()
+                .ok()
+                .is_some_and(|l| {
+                    l.candidate_memory.contains_key(lower)
+                        || l.candidate_memory.contains_key(input)
+                        || l.input_error_map.contains_key(lower)
+                        || l.input_error_map.contains_key(input)
+                })
         {
             return;
         }
@@ -113,7 +124,7 @@ impl CandidateReranker {
             } else if o_in_dict {
                 let freq_o = suggestion.database.get_frequency(&o_variant);
                 let freq_aa = suggestion.database.get_frequency(first);
-                if freq_o >= freq_aa * 3 {
+                if freq_o >= freq_aa.saturating_mul(3) {
                     if let Some(pos) = candidates.iter().position(|c| c == &o_variant) {
                         let item = candidates.remove(pos);
                         candidates.insert(0, item);
@@ -213,14 +224,16 @@ impl CandidateReranker {
                 candidates.insert(0, alt);
                 return;
             }
-            // Also test dropping non-initial aa-kar with retroflex (e.g. আখান্দাতা -> অখণ্ডতা)
-            if alt.contains('া') {
-                let alt2 = alt.replace('া', "");
+            // Also test dropping a single non-initial aa-kar with retroflex (e.g. আখান্দাতা -> অখণ্ডতা)
+            for (idx, _) in alt.match_indices('া') {
+                let mut alt2 = alt.clone();
+                alt2.remove(idx);
                 if suggestion.database.is_exact_dictionary_word(&alt2)
                     || suggestion.database.trie.contains_exact(&alt2)
                 {
                     candidates.retain(|c| c != &alt2);
                     candidates.insert(0, alt2);
+                    break;
                 }
             }
         }
@@ -522,14 +535,19 @@ impl CandidateReranker {
         }
 
         // Also check modern dirgho-i 'ী' vs hrosso-i 'ি' in standard words (e.g. অতীত vs অতিতেই)
-        // when input has double 'ee' or 'ii' (e.g. otiiteo -> অতীতেও)
+        // when input has double 'ee' or 'ii' (e.g. otiiteo -> অতীতেও).
+        // Replace only a single occurrence so words like 'neelima' become 'নীলিমা', not 'নীলীমা'.
         if (input.contains("ee") || input.contains("ii")) && first.contains('ি') {
-            let modern_i = first.replace('ি', "ী");
-            if suggestion.database.is_exact_dictionary_word(&modern_i)
-                || suggestion.database.trie.contains_exact(&modern_i)
-            {
-                candidates.retain(|c| c != &modern_i);
-                candidates.insert(0, modern_i);
+            for (idx, _) in first.match_indices('ি') {
+                let mut modern_i = first.clone();
+                modern_i.replace_range(idx..idx + 'ি'.len_utf8(), "ী");
+                if suggestion.database.is_exact_dictionary_word(&modern_i)
+                    || suggestion.database.trie.contains_exact(&modern_i)
+                {
+                    candidates.retain(|c| c != &modern_i);
+                    candidates.insert(0, modern_i);
+                    break;
+                }
             }
         }
     }

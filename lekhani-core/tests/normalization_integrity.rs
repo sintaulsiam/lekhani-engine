@@ -41,7 +41,7 @@ fn test_phonetic_overrides_are_canonical() {
 
 #[test]
 fn test_gold_tsv_is_canonical() {
-    let path = Path::new("data/eval/phonetic_gold.tsv");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/eval/phonetic_gold.tsv");
     if !path.exists() {
         return;
     }

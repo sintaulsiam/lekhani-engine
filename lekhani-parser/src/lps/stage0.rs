@@ -125,6 +125,7 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
 
         // 1. Escapes (\)
         if b == b'\\' {
+            pending_split = false;
             i += 1;
             if i >= len {
                 tokens.push(Stage0Token::new(TokenKind::Literal("\\".to_string())));
@@ -219,8 +220,8 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
 
         // 2. Lock operator (')
         if b == b'\'' {
+            pending_split = false;
             let mut invalid_lock_target = None;
-            let mut append_literal = false;
 
             if let Some(last) = tokens.last_mut() {
                 if let TokenKind::Phonetic(ref p) = last.kind {
@@ -228,24 +229,20 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
                         if last.lock_count < 2 {
                             last.lock_count += 1;
                         } else {
-                            append_literal = true;
+                            invalid_lock_target = Some(p.clone());
                         }
                     } else {
                         invalid_lock_target = Some(p.clone());
-                        append_literal = true;
                     }
                 } else {
-                    append_literal = true;
+                    invalid_lock_target = Some("'".to_string());
                 }
             } else {
-                append_literal = true;
+                invalid_lock_target = Some("'".to_string());
             }
 
             if let Some(tok_name) = invalid_lock_target {
                 diagnostics.push(LpsWarning::W101InvalidLock(tok_name));
-            }
-            if append_literal {
-                tokens.push(Stage0Token::new(TokenKind::Literal("'".to_string())));
             }
             i += 1;
             continue;
@@ -253,8 +250,17 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
 
         // 3. Join operator (+)
         if b == b'+' {
-            if let Some(last) = tokens.last_mut() {
-                last.has_join = true;
+            pending_split = false;
+            let valid_host = tokens.last().is_some_and(|t| {
+                matches!(
+                    t.kind,
+                    TokenKind::Phonetic(_) | TokenKind::ZWJ | TokenKind::ZWNJ
+                )
+            });
+            if valid_host {
+                if let Some(last) = tokens.last_mut() {
+                    last.has_join = true;
+                }
             } else {
                 tokens.push(Stage0Token::new(TokenKind::Literal("+".to_string())));
                 diagnostics.push(LpsWarning::W102JoinAtWordStart);
@@ -267,6 +273,7 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
         if b == b'-' || b == b'`' {
             if b == b'-' && i + 1 < len && bytes[i + 1] == b'-' {
                 // -- yields literal hyphen
+                pending_split = false;
                 tokens.push(Stage0Token::new(TokenKind::Literal("-".to_string())));
                 i += 2;
                 continue;
@@ -279,8 +286,14 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
 
         // 5. Chandrabindu (^)
         if b == b'^' {
-            if let Some(last) = tokens.last_mut() {
-                last.has_chandrabindu = true;
+            pending_split = false;
+            let valid_host = tokens
+                .last()
+                .is_some_and(|t| matches!(t.kind, TokenKind::Phonetic(_)));
+            if valid_host {
+                if let Some(last) = tokens.last_mut() {
+                    last.has_chandrabindu = true;
+                }
             } else {
                 tokens.push(Stage0Token::new(TokenKind::Literal("^".to_string())));
                 diagnostics.push(LpsWarning::W103NoChandrabinduHost);
@@ -291,6 +304,7 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
 
         // 6. Whitespace or punctuation (preserves as literal or finishes word)
         if !b.is_ascii_alphabetic() {
+            pending_split = false;
             let ch = input[i..].chars().next().unwrap();
             tokens.push(Stage0Token::new(TokenKind::Literal(ch.to_string())));
             i += ch.len_utf8();
