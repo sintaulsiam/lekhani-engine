@@ -9,7 +9,18 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 use super::ranking::{RankFeatures, RankWeights};
+use crate::chars;
 use crate::trie::PrefixTrie;
+use std::borrow::Cow;
+
+#[inline]
+fn canonicalize_cow(s: &str) -> Cow<'_, str> {
+    if chars::is_canonical(s) {
+        Cow::Borrowed(s)
+    } else {
+        Cow::Owned(chars::canonicalize(s))
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutonomousLearner {
@@ -156,18 +167,20 @@ impl AutonomousLearner {
             return;
         }
         // Take the last word of prev and first word of current if either is a multi-word phrase
-        let clean_prev = raw_prev
+        let raw_prev_tok = raw_prev
             .split_whitespace()
             .last()
             .map(strip_edge_punctuation)
             .unwrap_or("");
-        let clean_curr = current_word
+        let raw_curr_tok = current_word
             .split_whitespace()
             .next()
             .map(strip_edge_punctuation)
             .unwrap_or("");
-        if !is_valid_learner_token(clean_prev)
-            || !is_valid_learner_token(clean_curr)
+        let clean_prev = canonicalize_cow(raw_prev_tok);
+        let clean_curr = canonicalize_cow(raw_curr_tok);
+        if !is_valid_learner_token(&clean_prev)
+            || !is_valid_learner_token(&clean_curr)
             || clean_prev == clean_curr
         {
             return;
@@ -189,7 +202,7 @@ impl AutonomousLearner {
             let count = self.user_bigrams.entry(key).or_insert(0);
             *count = (*count + 1).min(1000);
         }
-        self.last_committed_word = Some(clean_curr.to_string());
+        self.last_committed_word = Some(clean_curr.into_owned());
         self.dirty = true;
         if self.user_bigrams.len() > 8500 {
             self.prune_if_needed();
@@ -198,8 +211,8 @@ impl AutonomousLearner {
 
     /// Retrieve the personalized candidate score boost for a word following a previous word
     pub fn get_user_bigram_boost(&self, prev_word: &str, candidate: &str) -> i32 {
-        let clean_prev = prev_word.trim();
-        let clean_cand = candidate.trim();
+        let clean_prev = canonicalize_cow(prev_word.trim());
+        let clean_cand = canonicalize_cow(candidate.trim());
         if clean_prev.is_empty() || clean_cand.is_empty() {
             return 0;
         }
@@ -233,27 +246,28 @@ impl AutonomousLearner {
 
     /// Explicitly record a candidate selection override directly bypassing frequency threshold
     pub fn record_candidate_selection_direct(&mut self, buffer: &str, candidate: &str) {
-        let clean_buf = buffer.trim();
-        let clean_cand = candidate.trim();
+        let clean_buf = canonicalize_cow(buffer.trim());
+        let clean_cand = canonicalize_cow(candidate.trim());
         if clean_buf.is_empty() || clean_cand.is_empty() {
             return;
         }
         // Never allow verbatim Latin selections or invalid Bengali orthography to poison memory
-        if clean_buf.eq_ignore_ascii_case(clean_cand)
+        if clean_buf.eq_ignore_ascii_case(&clean_cand)
             || (clean_cand.is_ascii() && !clean_buf.is_empty())
-            || has_consecutive_bengali_kars(clean_cand)
+            || has_consecutive_bengali_kars(&clean_cand)
         {
             return;
         }
-        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(&clean_cand) {
             return;
         }
-        self.candidate_memory
-            .insert(clean_buf.to_string(), clean_cand.to_string());
         let lower = clean_buf.to_ascii_lowercase();
-        if lower != clean_buf {
-            self.candidate_memory.insert(lower, clean_cand.to_string());
+        let cand_owned = clean_cand.into_owned();
+        if lower != clean_buf.as_ref() {
+            self.candidate_memory.insert(lower, cand_owned.clone());
         }
+        self.candidate_memory
+            .insert(clean_buf.into_owned(), cand_owned);
         self.dirty = true;
         if self.candidate_memory.len() > 2200 {
             self.prune_if_needed();
@@ -267,20 +281,20 @@ impl AutonomousLearner {
         candidate: &str,
         threshold: u32,
     ) {
-        let clean_buf = buffer.trim();
-        let clean_cand = candidate.trim();
+        let clean_buf = canonicalize_cow(buffer.trim());
+        let clean_cand = canonicalize_cow(candidate.trim());
         if clean_buf.is_empty() || clean_cand.is_empty() {
             return;
         }
 
         // Never allow verbatim Latin selections or invalid Bengali orthography to poison memory
-        if clean_buf.eq_ignore_ascii_case(clean_cand)
+        if clean_buf.eq_ignore_ascii_case(&clean_cand)
             || (clean_cand.is_ascii() && !clean_buf.is_empty())
-            || has_consecutive_bengali_kars(clean_cand)
+            || has_consecutive_bengali_kars(&clean_cand)
         {
             return;
         }
-        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(&clean_cand) {
             return;
         }
 
@@ -297,7 +311,7 @@ impl AutonomousLearner {
 
         if *count >= threshold {
             self.candidate_memory
-                .insert(clean_buf.to_string(), clean_cand.to_string());
+                .insert(clean_buf.into_owned(), clean_cand.into_owned());
             if self.candidate_memory.len() > 2200 {
                 self.prune_if_needed();
             }
@@ -306,22 +320,22 @@ impl AutonomousLearner {
 
     /// Explicitly record personal error pattern directly bypassing frequency threshold
     pub fn record_input_error_direct(&mut self, raw_input: &str, candidate: &str) {
-        let clean_raw = raw_input.trim().to_lowercase();
-        let clean_cand = candidate.trim();
+        let clean_raw = chars::canonicalize(&raw_input.trim().to_lowercase());
+        let clean_cand = canonicalize_cow(candidate.trim());
         if clean_raw.is_empty()
             || clean_cand.is_empty()
-            || clean_raw == clean_cand
+            || clean_raw == clean_cand.as_ref()
             || clean_cand.is_ascii()
-            || has_consecutive_bengali_kars(clean_cand)
-            || is_bengali_prefix_completion(&clean_raw, clean_cand)
+            || has_consecutive_bengali_kars(&clean_cand)
+            || is_bengali_prefix_completion(&clean_raw, &clean_cand)
         {
             return;
         }
-        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(&clean_cand) {
             return;
         }
         self.input_error_map
-            .insert(clean_raw, clean_cand.to_string());
+            .insert(clean_raw, clean_cand.into_owned());
         self.dirty = true;
         if self.input_error_map.len() > 2200 {
             self.prune_if_needed();
@@ -342,18 +356,18 @@ impl AutonomousLearner {
         candidate: &str,
         threshold: u32,
     ) {
-        let clean_raw = raw_input.trim().to_lowercase();
-        let clean_cand = candidate.trim();
+        let clean_raw = chars::canonicalize(&raw_input.trim().to_lowercase());
+        let clean_cand = canonicalize_cow(candidate.trim());
         if clean_raw.is_empty()
             || clean_cand.is_empty()
-            || clean_raw == clean_cand
+            || clean_raw == clean_cand.as_ref()
             || clean_cand.is_ascii()
-            || has_consecutive_bengali_kars(clean_cand)
-            || is_bengali_prefix_completion(&clean_raw, clean_cand)
+            || has_consecutive_bengali_kars(&clean_cand)
+            || is_bengali_prefix_completion(&clean_raw, &clean_cand)
         {
             return;
         }
-        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(clean_cand) {
+        if !clean_cand.contains(char::is_whitespace) && !is_valid_learner_token(&clean_cand) {
             return;
         }
 
@@ -370,7 +384,7 @@ impl AutonomousLearner {
 
         if *count >= threshold {
             self.input_error_map
-                .insert(clean_raw, clean_cand.to_string());
+                .insert(clean_raw, clean_cand.into_owned());
             if self.input_error_map.len() > 2200 {
                 self.prune_if_needed();
             }
@@ -379,7 +393,7 @@ impl AutonomousLearner {
 
     /// Lookup a learned personal error/typo override for the given raw input.
     pub fn lookup_input_error(&self, raw_input: &str) -> Option<&str> {
-        let clean_raw = raw_input.trim().to_lowercase();
+        let clean_raw = chars::canonicalize(&raw_input.trim().to_lowercase());
         self.input_error_map.get(&clean_raw).map(|s| s.as_str())
     }
 
@@ -391,7 +405,7 @@ impl AutonomousLearner {
 
     /// Retrieve top user-learned continuations following `prev_word` for next-word prediction
     pub fn get_top_user_continuations(&self, prev_word: &str, limit: usize) -> Vec<String> {
-        let clean_prev = prev_word.trim();
+        let clean_prev = canonicalize_cow(prev_word.trim());
         if clean_prev.is_empty() {
             return Vec::new();
         }
@@ -414,25 +428,25 @@ impl AutonomousLearner {
 
     /// Penalize an accidental commit or typo that was immediately erased by rapid backspace
     pub fn penalize_mistake(&mut self, prev_word: Option<&str>, committed_word: &str) {
-        let clean_curr = committed_word.trim();
+        let clean_curr = canonicalize_cow(committed_word.trim());
         if clean_curr.is_empty() {
             return;
         }
 
         // 1. Decrement observed counts
-        if let Some(count) = self.observed_counts.get_mut(clean_curr) {
+        if let Some(count) = self.observed_counts.get_mut(clean_curr.as_ref()) {
             if *count > 1 {
                 *count -= 1;
             } else {
-                self.observed_counts.remove(clean_curr);
-                self.learned_words.remove(clean_curr);
+                self.observed_counts.remove(clean_curr.as_ref());
+                self.learned_words.remove(clean_curr.as_ref());
             }
             self.dirty = true;
         }
 
         // 2. Decrement or remove user bigram transition
         if let Some(prev) = prev_word {
-            let clean_prev = prev.trim();
+            let clean_prev = canonicalize_cow(prev.trim());
             if !clean_prev.is_empty() {
                 let key = format!("{}\t{}", clean_prev, clean_curr);
                 if let Some(bcount) = self.user_bigrams.get_mut(&key) {
@@ -462,7 +476,7 @@ impl AutonomousLearner {
         for k in keys_to_remove {
             self.candidate_selection_counts.remove(&k);
             if let Some(buf) = k.split('\t').next() {
-                if self.candidate_memory.get(buf).map(|s| s.as_str()) == Some(clean_curr) {
+                if self.candidate_memory.get(buf).map(|s| s.as_str()) == Some(clean_curr.as_ref()) {
                     self.candidate_memory.remove(buf);
                     self.dirty = true;
                 }
@@ -472,7 +486,7 @@ impl AutonomousLearner {
         let direct_keys: Vec<String> = self
             .candidate_memory
             .iter()
-            .filter(|(_, v)| v.as_str() == clean_curr)
+            .filter(|(_, v)| v.as_str() == clean_curr.as_ref())
             .map(|(k, _)| k.clone())
             .collect();
         for k in direct_keys {
@@ -480,7 +494,7 @@ impl AutonomousLearner {
             self.dirty = true;
         }
 
-        if self.last_committed_word.as_deref() == Some(clean_curr) {
+        if self.last_committed_word.as_deref() == Some(clean_curr.as_ref()) {
             self.last_committed_word = None;
         }
     }
@@ -567,7 +581,7 @@ impl AutonomousLearner {
                 continue;
             }
 
-            let word = clean.to_string();
+            let word = chars::canonicalize(clean);
             if self.learned_words.contains(&word) || self.custom_user_words.contains(&word) {
                 let count = self.observed_counts.entry(word).or_insert(0);
                 *count = (*count + 1).min(10000);
@@ -745,11 +759,11 @@ impl AutonomousLearner {
 
     /// Explicitly add a user word with high initial frequency boost
     pub fn add_user_word(&mut self, word: &str) {
-        let clean = word.trim();
+        let clean = chars::canonicalize(word.trim());
         if clean.chars().count() >= 2 {
-            self.custom_user_words.insert(clean.to_string());
-            self.learned_words.insert(clean.to_string());
-            let count = self.observed_counts.entry(clean.to_string()).or_insert(0);
+            self.custom_user_words.insert(clean.clone());
+            self.learned_words.insert(clean.clone());
+            let count = self.observed_counts.entry(clean).or_insert(0);
             *count = (*count + 10).max(10);
             self.dirty = true;
         }
@@ -757,11 +771,11 @@ impl AutonomousLearner {
 
     /// Delete a user word from learned vocabulary and memory
     pub fn delete_user_word(&mut self, word: &str) -> bool {
-        let clean = word.trim();
-        let r0 = self.custom_user_words.remove(clean);
-        let r1 = self.learned_words.remove(clean);
-        let r2 = self.observed_counts.remove(clean).is_some();
-        let r3 = self.candidate_memory.remove(clean).is_some();
+        let clean = canonicalize_cow(word.trim());
+        let r0 = self.custom_user_words.remove(clean.as_ref());
+        let r1 = self.learned_words.remove(clean.as_ref());
+        let r2 = self.observed_counts.remove(clean.as_ref()).is_some();
+        let r3 = self.candidate_memory.remove(clean.as_ref()).is_some();
         if r0 || r1 || r2 || r3 {
             self.dirty = true;
             true
@@ -1185,8 +1199,8 @@ mod tests {
 
         // 3rd observation: count = 3 (>= threshold, learned!)
         let l3 = learner.observe_and_learn("কুয়েট", &trie);
-        assert_eq!(l3, vec!["কুয়েট".to_string()]);
-        assert!(learner.learned_words.contains("কুয়েট"));
+        assert_eq!(l3, vec![chars::canonicalize("কুয়েট")]);
+        assert!(learner.learned_words.contains(&chars::canonicalize("কুয়েট")));
     }
 
     #[test]
@@ -1461,7 +1475,7 @@ mod tests {
             learner.observe_and_learn("কুয়েট", &trie);
         }
         assert!(
-            learner.learned_words.contains("কুয়েট"),
+            learner.learned_words.contains(&chars::canonicalize("কুয়েট")),
             "Valid new word must be learned"
         );
 
@@ -1469,7 +1483,7 @@ mod tests {
         learner.record_candidate_selection_direct("Kothay", "কোথায়");
         assert_eq!(
             learner.candidate_memory.get("kothay"),
-            Some(&"কোথায়".to_string())
+            Some(&chars::canonicalize("কোথায়"))
         );
 
         // Apply decay with low factor (simulating 60 days without use)
@@ -1527,5 +1541,37 @@ mod tests {
         learner.record_input_error("tai", "টাই");
         assert_eq!(learner.candidate_memory.get("tai"), Some(&"টাই".to_string()));
         assert_eq!(learner.input_error_map.get("tai"), Some(&"টাই".to_string()));
+    }
+
+    #[test]
+    fn test_canonicalized_keys_do_not_split_learner_counts() {
+        let mut learner = AutonomousLearner::new();
+        let trie = PrefixTrie::new();
+
+        // Atomic ড় vs decomposed ড+়
+        let composed_word = "পাড়া"; // প + া + ড় + া
+        let decomposed_word = "পা\u{09A1}\u{09BC}া"; // প + া + ড + ় + া
+        let canonical_word = chars::canonicalize(composed_word);
+        assert_eq!(canonical_word, decomposed_word);
+
+        learner.observe_and_learn(composed_word, &trie);
+        learner.observe_and_learn(decomposed_word, &trie);
+        assert_eq!(learner.observed_counts.len(), 1);
+        assert_eq!(learner.observed_counts.get(&canonical_word), Some(&2));
+
+        // Chandrabindu misordered vs canonical
+        learner.observe_committed_pair("চ\u{0981}াদ", "ওঠে");
+        learner.observe_committed_pair("চাঁদ", "ওঠে");
+        assert_eq!(learner.user_bigrams.len(), 1);
+        assert_eq!(learner.user_bigrams.get("চাঁদ\tওঠে"), Some(&2));
+        assert!(learner.get_user_bigram_boost("চ\u{0981}াদ", "ওঠে") > 0);
+        assert_eq!(
+            learner.get_user_bigram_boost("চ\u{0981}াদ", "ওঠে"),
+            learner.get_user_bigram_boost("চাঁদ", "ওঠে")
+        );
+
+        // User word add/delete across variants
+        learner.add_user_word("বাড়ি");
+        assert!(learner.delete_user_word("বা\u{09A1}\u{09BC}ি"));
     }
 }

@@ -852,7 +852,7 @@ mod tests {
                 .unwrap()
                 .candidate_memory
                 .get("siam"),
-            Some(&"সায়াম".to_string())
+            Some(&crate::chars::canonicalize("সায়াম"))
         );
 
         // 3. Serialization and Deserialization round-trip
@@ -864,7 +864,7 @@ mod tests {
         session2.load_user_learned(&temp_file);
         assert_eq!(
             session2.phonetic.candidate_memory.get("siam"),
-            Some(&"সায়াম".to_string())
+            Some(&crate::chars::canonicalize("সায়াম"))
         );
         assert_eq!(
             session2

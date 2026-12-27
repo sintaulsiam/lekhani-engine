@@ -189,15 +189,11 @@ impl BengaliCharExt for char {
 ///      to their base + nukta forms: `ড` + `\u{09BC}`, `ঢ` + `\u{09BC}`, `য` + `\u{09BC}`.
 ///    - Split two-part vowel signs `\u{09C7}\u{09BE}` (`ে` + `া`) and `\u{09C7}\u{09D7}` (`ে` + `ৗ`)
 ///      are composed to `\u{09CB}` (`ো`) and `\u{09CC}` (`ৌ`).
+/// 3. Composes `অ` + `া` (`\u{0985}\u{09BE}`) to independent `আ` (`\u{0986}`).
+/// 4. Normalizes chandrabindu ordering so dependent vowel signs precede `ঁ`
+///    (e.g. `ঁা` → `াঁ`, `ঁি` → `িঁ`, ..., `ঁৌ` → `ৌঁ`).
 pub fn canonicalize(text: &str) -> String {
-    let needs_transform = text.contains('\u{09DC}')
-        || text.contains('\u{09DD}')
-        || text.contains('\u{09DF}')
-        || text.contains("\u{09A4}\u{09CD}\u{200D}")
-        || text.contains("\u{09C7}\u{09BE}")
-        || text.contains("\u{09C7}\u{09D7}");
-
-    if !needs_transform {
+    if is_canonical(text) {
         return text.to_string();
     }
 
@@ -206,6 +202,37 @@ pub fn canonicalize(text: &str) -> String {
 
     while let Some(c) = chars.next() {
         match c {
+            B_A => {
+                if chars.peek() == Some(&B_AA_KAR) {
+                    chars.next();
+                    out.push(B_AA);
+                } else {
+                    out.push(c);
+                }
+            }
+            B_CHANDRA => {
+                if let Some(&next) = chars.peek() {
+                    if is_chandra_reorder_kar(next) {
+                        chars.next();
+                        if next == B_E_KAR {
+                            if chars.peek() == Some(&B_AA_KAR) {
+                                chars.next();
+                                out.push(B_O_KAR);
+                            } else if chars.peek() == Some(&B_LENGTH_MARK) {
+                                chars.next();
+                                out.push(B_OU_KAR);
+                            } else {
+                                out.push(next);
+                            }
+                        } else {
+                            out.push(next);
+                        }
+                        out.push(B_CHANDRA);
+                        continue;
+                    }
+                }
+                out.push(c);
+            }
             '\u{09A4}' => {
                 if chars.peek() == Some(&'\u{09CD}') {
                     let mut clone = chars.clone();
@@ -249,6 +276,35 @@ pub fn canonicalize(text: &str) -> String {
     out
 }
 
+#[inline]
+fn is_chandra_reorder_kar(c: char) -> bool {
+    matches!(
+        c,
+        B_AA_KAR
+            | B_I_KAR
+            | B_II_KAR
+            | B_U_KAR
+            | B_UU_KAR
+            | B_RRI_KAR
+            | B_E_KAR
+            | B_OI_KAR
+            | B_O_KAR
+            | B_OU_KAR
+    )
+}
+
+#[inline]
+fn has_misplaced_chandrabindu(text: &str) -> bool {
+    let mut prev_chandra = false;
+    for c in text.chars() {
+        if prev_chandra && is_chandra_reorder_kar(c) {
+            return true;
+        }
+        prev_chandra = c == B_CHANDRA;
+    }
+    false
+}
+
 /// Checks whether a given string is in Lekhani's canonical form.
 pub fn is_canonical(text: &str) -> bool {
     !text.contains('\u{09DC}')
@@ -257,6 +313,8 @@ pub fn is_canonical(text: &str) -> bool {
         && !text.contains("\u{09A4}\u{09CD}\u{200D}")
         && !text.contains("\u{09C7}\u{09BE}")
         && !text.contains("\u{09C7}\u{09D7}")
+        && !text.contains("\u{0985}\u{09BE}")
+        && !has_misplaced_chandrabindu(text)
 }
 
 #[cfg(test)]
@@ -285,5 +343,43 @@ mod tests {
         assert_eq!(canonicalize(split_o), "কো");
         let split_ou = "ক\u{09C7}\u{09D7}"; // ক + ে + ৗ
         assert_eq!(canonicalize(split_ou), "কৌ");
+    }
+
+    #[test]
+    fn test_canonicalize_independent_aa() {
+        let decomposed = "\u{0985}\u{09BE}"; // অ + া
+        assert!(!is_canonical(decomposed));
+        assert_eq!(canonicalize(decomposed), "আ");
+        assert_eq!(canonicalize("\u{0985}\u{09BE}মি"), "আমি");
+        assert!(is_canonical(&canonicalize("\u{0985}\u{09BE}মি")));
+    }
+
+    #[test]
+    fn test_canonicalize_chandrabindu_ordering() {
+        let cases = [
+            ("\u{0981}\u{09BE}", "\u{09BE}\u{0981}"),
+            ("\u{0981}\u{09BF}", "\u{09BF}\u{0981}"),
+            ("\u{0981}\u{09C0}", "\u{09C0}\u{0981}"),
+            ("\u{0981}\u{09C1}", "\u{09C1}\u{0981}"),
+            ("\u{0981}\u{09C2}", "\u{09C2}\u{0981}"),
+            ("\u{0981}\u{09C3}", "\u{09C3}\u{0981}"),
+            ("\u{0981}\u{09C7}", "\u{09C7}\u{0981}"),
+            ("\u{0981}\u{09C8}", "\u{09C8}\u{0981}"),
+            ("\u{0981}\u{09CB}", "\u{09CB}\u{0981}"),
+            ("\u{0981}\u{09CC}", "\u{09CC}\u{0981}"),
+        ];
+        for (input, expected) in cases {
+            assert!(
+                !is_canonical(input),
+                "expected non-canonical for {:?}",
+                input
+            );
+            assert_eq!(canonicalize(input), expected);
+            assert!(is_canonical(expected));
+        }
+        // Real word and split two-part vowel edge cases
+        assert_eq!(canonicalize("চ\u{0981}াদ"), "চাঁদ");
+        assert_eq!(canonicalize("ছ\u{0981}\u{09C7}\u{09BE}"), "ছোঁ");
+        assert_eq!(canonicalize("প\u{0981}\u{09C7}\u{09D7}"), "পৌঁ");
     }
 }
