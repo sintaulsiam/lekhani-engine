@@ -53,10 +53,12 @@ fn test_phonetic_eval_baseline_guard() {
             }
         }
     }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dict_candidates = [
-        PathBuf::from("data/dictionaries"),
+        manifest_dir.join("../data/dictionaries"),
         PathBuf::from("../data/dictionaries"),
         PathBuf::from("../../data/dictionaries"),
+        PathBuf::from("data/dictionaries"),
     ];
     for p in &dict_candidates {
         if p.exists() {
@@ -240,10 +242,12 @@ fn test_regression_gate_fails_on_tampered_dictionary_hash() {
 
 #[test]
 fn test_real_tampered_dictionary_file_fails_gate() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dict_candidates = [
-        PathBuf::from("data/dictionaries"),
+        manifest_dir.join("../data/dictionaries"),
         PathBuf::from("../data/dictionaries"),
         PathBuf::from("../../data/dictionaries"),
+        PathBuf::from("data/dictionaries"),
     ];
     let dict_dir = dict_candidates
         .iter()
@@ -372,10 +376,12 @@ fn test_dakshina_baseline_gate_against_json() {
             }
         }
     }
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dict_candidates = [
-        PathBuf::from("data/dictionaries"),
+        manifest_dir.join("../data/dictionaries"),
         PathBuf::from("../data/dictionaries"),
         PathBuf::from("../../data/dictionaries"),
+        PathBuf::from("data/dictionaries"),
     ];
     for p in &dict_candidates {
         if p.exists() {
@@ -454,10 +460,12 @@ fn test_bin_vs_json_dev_natural_hit_parity() {
             return;
         }
     };
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dict_candidates = [
-        PathBuf::from("data/dictionaries"),
+        manifest_dir.join("../data/dictionaries"),
         PathBuf::from("../data/dictionaries"),
         PathBuf::from("../../data/dictionaries"),
+        PathBuf::from("data/dictionaries"),
     ];
     let dict_dir = match dict_candidates
         .iter()
@@ -585,10 +593,12 @@ fn test_contextual_eval_suite() {
             return;
         }
     };
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dict_candidates = [
-        PathBuf::from("data/dictionaries"),
+        manifest_dir.join("../data/dictionaries"),
         PathBuf::from("../data/dictionaries"),
         PathBuf::from("../../data/dictionaries"),
+        PathBuf::from("data/dictionaries"),
     ];
     let dict_dir = match dict_candidates
         .iter()
