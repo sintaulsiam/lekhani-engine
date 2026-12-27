@@ -3,6 +3,7 @@
 use super::compiler::CompiledLayout;
 use super::rule::{ConditionScope, MatchType};
 use super::tables::*;
+use std::borrow::Cow;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -174,85 +175,126 @@ impl LekhaniParser {
 
     /// Mixed ASCII / non-ASCII path: segments ASCII chunks and passes Unicode directly
     fn convert_mixed_into(&self, input: &str, output: &mut String) -> bool {
-        let mut ascii_chunk = String::with_capacity(input.len());
         let mut has_combining = false;
+        let mut ascii_start: Option<usize> = None;
 
-        for ch in input.chars() {
+        for (byte_idx, ch) in input.char_indices() {
             if ch.is_ascii() {
-                ascii_chunk.push(ch);
+                if ascii_start.is_none() {
+                    ascii_start = Some(byte_idx);
+                }
             } else {
-                if !ascii_chunk.is_empty() {
-                    if self.convert_ascii_into(&ascii_chunk, output) {
+                if let Some(start) = ascii_start.take() {
+                    if self.convert_ascii_into(&input[start..byte_idx], output) {
                         has_combining = true;
                     }
-                    ascii_chunk.clear();
                 }
                 output.push(ch);
             }
         }
 
-        if !ascii_chunk.is_empty() && self.convert_ascii_into(&ascii_chunk, output) {
-            has_combining = true;
+        if let Some(start) = ascii_start {
+            if self.convert_ascii_into(&input[start..], output) {
+                has_combining = true;
+            }
         }
         has_combining
     }
 }
 
 /// Normalizes Latin caret (^) placement: e.g. "c^ad" -> "ca^d"
-pub(crate) fn normalize_chandra_latin(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
+pub(crate) fn normalize_chandra_latin(text: &str) -> Cow<'_, str> {
+    let bytes = text.as_bytes();
+    if !bytes.contains(&b'^') {
+        return Cow::Borrowed(text);
+    }
+
+    let len = bytes.len();
+    let mut out: Option<String> = None;
+    let mut last_copied = 0;
     let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == '^' && i + 1 < chars.len() {
-            let next = chars[i + 1];
-            if is_latin_vowel(next) {
-                let mut v_end = i + 1;
-                while v_end < chars.len() && is_latin_vowel(chars[v_end]) {
-                    v_end += 1;
-                }
-                for v in &chars[i + 1..v_end] {
-                    out.push(*v);
-                }
-                out.push('^');
-                i = v_end;
-                continue;
+
+    while i < len {
+        if bytes[i] == b'^' && i + 1 < len && is_latin_vowel_byte(bytes[i + 1]) {
+            let mut v_end = i + 2;
+            while v_end < len && is_latin_vowel_byte(bytes[v_end]) {
+                v_end += 1;
             }
+            let buf = out.get_or_insert_with(|| String::with_capacity(len));
+            buf.push_str(&text[last_copied..i]);
+            buf.push_str(&text[i + 1..v_end]);
+            buf.push('^');
+            last_copied = v_end;
+            i = v_end;
+            continue;
         }
-        out.push(chars[i]);
         i += 1;
     }
-    out
+
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&text[last_copied..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(text),
+    }
 }
 
 #[inline(always)]
-fn is_latin_vowel(c: char) -> bool {
+fn is_latin_vowel_byte(b: u8) -> bool {
     matches!(
-        c,
-        'a' | 'e' | 'i' | 'o' | 'u' | 'A' | 'E' | 'I' | 'O' | 'U' | 'y' | 'Y' | '`'
+        b,
+        b'a' | b'e' | b'i' | b'o' | b'u' | b'A' | b'E' | b'I' | b'O' | b'U' | b'y' | b'Y' | b'`'
     )
 }
 
 /// Canonicalize Bengali Unicode combining sequences (Nukta composition & Chandra Bindu ordering)
 pub(crate) fn canonicalize_combining_marks(text: &mut String) {
-    if text.contains('\u{09BC}') {
-        let replaced = text
-            .replace("\u{09AF}\u{09BC}", "য়")
-            .replace("\u{09A1}\u{09BC}", "ড়")
-            .replace("\u{09A2}\u{09BC}", "ঢ়");
-        *text = replaced;
+    if !text.contains('\u{09BC}') && !text.contains('\u{0981}') {
+        return;
     }
 
-    if text.contains('ঁ') {
-        let replaced = text
-            .replace("ঁা", "াঁ")
-            .replace("ঁে", "েঁ")
-            .replace("ঁি", "িঁ")
-            .replace("ঁু", "ুঁ")
-            .replace("ঁো", "োঁ")
-            .replace("ঁৈ", "ৈঁ")
-            .replace("ঁৌ", "ৌঁ")
-            .replace("ঁৃ", "ৃঁ");
-        *text = replaced;
+    let mut iter = text.char_indices().peekable();
+    let mut out: Option<String> = None;
+    let mut last_copied = 0;
+
+    while let Some((idx, ch)) = iter.next() {
+        match ch {
+            '\u{09AF}' | '\u{09A1}' | '\u{09A2}' => {
+                if let Some(&(next_idx, '\u{09BC}')) = iter.peek() {
+                    let composed = match ch {
+                        '\u{09AF}' => 'য়',
+                        '\u{09A1}' => 'ড়',
+                        _ => 'ঢ়',
+                    };
+                    let end = next_idx + '\u{09BC}'.len_utf8();
+                    iter.next();
+                    let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
+                    buf.push_str(&text[last_copied..idx]);
+                    buf.push(composed);
+                    last_copied = end;
+                }
+            }
+            '\u{0981}' => {
+                if let Some(&(next_idx, next_ch)) = iter.peek() {
+                    if matches!(next_ch, 'া' | 'ে' | 'ি' | 'ু' | 'ো' | 'ৈ' | 'ৌ' | 'ৃ')
+                    {
+                        let end = next_idx + next_ch.len_utf8();
+                        iter.next();
+                        let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
+                        buf.push_str(&text[last_copied..idx]);
+                        buf.push(next_ch);
+                        buf.push('\u{0981}');
+                        last_copied = end;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if let Some(mut buf) = out {
+        buf.push_str(&text[last_copied..]);
+        *text = buf;
     }
 }

@@ -26,16 +26,10 @@ impl<'a> TransliterationPipeline<'a> {
         }
 
         // Stage 1: Pre-normalization
-        let norm_storage: String;
-        let effective_input = if input.as_bytes().contains(&b'^') {
-            norm_storage = normalize_chandra_latin(input);
-            norm_storage.as_str()
-        } else {
-            input
-        };
+        let effective_input = normalize_chandra_latin(input);
 
         // Stage 2: Grammar transliteration
-        let has_combining = self.parser.transliterate_grammar(effective_input, output);
+        let has_combining = self.parser.transliterate_grammar(&effective_input, output);
 
         // Stage 3: Unicode canonical combining mark sequencing
         if has_combining {
