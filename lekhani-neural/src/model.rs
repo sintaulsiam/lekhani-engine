@@ -3,6 +3,7 @@
 //! Compact 2-layer Gated Recurrent Unit (GRU) with tied word embeddings.
 //! Designed for low-latency background prediction (< 20 ms) with strictly bounded memory (< 15 MB).
 
+use bincode::Options;
 use serde::{Deserialize, Serialize};
 
 /// Activation function: Sigmoid
@@ -164,9 +165,14 @@ impl MicroGruModel {
 
     /// Load model weights from a bincode binary file
     pub fn load_binary<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<Self> {
+        const MAX_MODEL_BYTES: u64 = 64 * 1024 * 1024;
         let file = std::fs::File::open(path)?;
         let reader = std::io::BufReader::new(file);
-        bincode::deserialize_from(reader)
+        bincode::options()
+            .with_limit(MAX_MODEL_BYTES)
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .deserialize_from(reader)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 

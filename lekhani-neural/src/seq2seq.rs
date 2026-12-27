@@ -5,6 +5,7 @@
 //!
 //! Model size target: < 1.5 MB. Inference latency target: < 3 ms per input.
 
+use bincode::Options;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -327,8 +328,13 @@ impl Seq2SeqTransliterator {
 
     /// Load model from bincode binary
     pub fn load<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<Self> {
+        const MAX_SEQ2SEQ_BYTES: u64 = 64 * 1024 * 1024;
         let file = std::fs::File::open(path)?;
-        bincode::deserialize_from(std::io::BufReader::new(file))
+        bincode::options()
+            .with_limit(MAX_SEQ2SEQ_BYTES)
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .deserialize_from(std::io::BufReader::new(file))
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
@@ -965,8 +971,13 @@ impl Seq2SeqQuantized {
     }
 
     pub fn load<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<Self> {
+        const MAX_SEQ2SEQ_BYTES: u64 = 64 * 1024 * 1024;
         let file = std::fs::File::open(path)?;
-        bincode::deserialize_from(std::io::BufReader::new(file))
+        bincode::options()
+            .with_limit(MAX_SEQ2SEQ_BYTES)
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .deserialize_from(std::io::BufReader::new(file))
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 

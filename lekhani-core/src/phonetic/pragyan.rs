@@ -9,6 +9,7 @@
 //! - Trie-constrained beam search with explicit Avro intent protection
 //! - Sub-millisecond inference with zero-allocation scoring hot-path
 
+use bincode::Options;
 use hashbrown::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -200,7 +201,13 @@ impl MmapPragyanContexts {
                 "Unsupported PRGY version",
             ));
         }
-        let order = u64::from_le_bytes(mmap[8..16].try_into().unwrap()) as usize;
+        let order =
+            usize::try_from(u64::from_le_bytes(mmap[8..16].try_into().unwrap())).map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "PRGY order exceeds addressable memory",
+                )
+            })?;
         let src_len = u64::from_le_bytes(mmap[16..24].try_into().unwrap());
         let level_table_bytes = order.checked_mul(24).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidData, "PRGY order overflow")
@@ -217,9 +224,32 @@ impl MmapPragyanContexts {
         let mut levels = Vec::with_capacity(order);
         for i in 0..order {
             let base = 24 + i * 24;
-            let count = u64::from_le_bytes(mmap[base..base + 8].try_into().unwrap()) as usize;
-            let e_off = u64::from_le_bytes(mmap[base + 8..base + 16].try_into().unwrap()) as usize;
-            let t_off = u64::from_le_bytes(mmap[base + 16..base + 24].try_into().unwrap()) as usize;
+            let count =
+                usize::try_from(u64::from_le_bytes(mmap[base..base + 8].try_into().unwrap()))
+                    .map_err(|_| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "PRGY level count exceeds addressable memory",
+                        )
+                    })?;
+            let e_off = usize::try_from(u64::from_le_bytes(
+                mmap[base + 8..base + 16].try_into().unwrap(),
+            ))
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "PRGY entry offset exceeds addressable memory",
+                )
+            })?;
+            let t_off = usize::try_from(u64::from_le_bytes(
+                mmap[base + 16..base + 24].try_into().unwrap(),
+            ))
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "PRGY transition offset exceeds addressable memory",
+                )
+            })?;
             let entries_bytes = count.checked_mul(Self::ENTRY_SIZE).ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, "PRGY entries overflow")
             })?;
@@ -826,10 +856,15 @@ impl PragyanEngine {
         dict_words: Arc<HashSet<String>>,
         dict_keys: Arc<HashSet<String>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        const MAX_PRAGYAN_LM_BYTES: u64 = 32 * 1024 * 1024;
         let path_ref = model_path.as_ref();
         let bytes = std::fs::read(path_ref)?;
         let src_len = bytes.len() as u64;
-        let mut lm: JointUnitLM = bincode::deserialize(&bytes)?;
+        let mut lm: JointUnitLM = bincode::options()
+            .with_limit(MAX_PRAGYAN_LM_BYTES)
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .deserialize(&bytes)?;
         drop(bytes);
 
         let sidecar = path_ref.with_extension("mmap.bin");
@@ -866,11 +901,17 @@ impl PragyanEngine {
             std::path::PathBuf::from("/usr/share/lekhani/dictionaries"),
         ]);
 
+        const MAX_PRAGYAN_LM_BYTES: u64 = 32 * 1024 * 1024;
         for dir in &candidate_dirs {
             let p_model = dir.join("pragyan_unit_lm.bin");
             if p_model.exists() {
                 if let Ok(bytes) = std::fs::read(&p_model) {
-                    if let Ok(lm) = bincode::deserialize::<JointUnitLM>(&bytes) {
+                    if let Ok(lm) = bincode::options()
+                        .with_limit(MAX_PRAGYAN_LM_BYTES)
+                        .with_fixint_encoding()
+                        .allow_trailing_bytes()
+                        .deserialize::<JointUnitLM>(&bytes)
+                    {
                         let mut dict_words = hashbrown::HashSet::new();
                         let p_dict_bin = dir.join("dictionary.bin");
                         let p_dict_json = dir.join("dictionary.json");

@@ -12,7 +12,7 @@ keywords = ["bengali", "avro", "phonetic", "ime", "transliteration"]
 categories = ["text-processing", "internationalization", "parsing"]
 
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [features]
 default = []

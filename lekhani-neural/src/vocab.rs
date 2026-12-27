@@ -3,6 +3,7 @@
 //! Maps conversational Bengali and English tokens to compact integer IDs.
 //! Supports subword segmentation, code-mixed text, and special control tokens.
 
+use bincode::Options;
 use hashbrown::HashMap;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
@@ -158,9 +159,14 @@ impl BpeVocabulary {
 
     /// Load vocabulary from a bincode binary file
     pub fn load_binary<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<Self> {
+        const MAX_VOCAB_BYTES: u64 = 64 * 1024 * 1024;
         let file = std::fs::File::open(path)?;
         let reader = std::io::BufReader::new(file);
-        bincode::deserialize_from(reader)
+        bincode::options()
+            .with_limit(MAX_VOCAB_BYTES)
+            .with_fixint_encoding()
+            .allow_trailing_bytes()
+            .deserialize_from(reader)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 }

@@ -3,6 +3,7 @@
 //! Automatically discovers new vocabulary, proper nouns, and technical jargon
 //! from the user's typing stream and indexes them into the active trie.
 
+use bincode::Options;
 use hashbrown::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -857,6 +858,11 @@ impl AutonomousLearner {
 
     /// Load learned dictionary from a compact binary file, automatically seeding baseline if file doesn't exist
     pub fn load_from_path<P: AsRef<Path>>(path: P) -> Self {
+        const MAX_LEARNER_BYTES: u64 = 16 * 1024 * 1024;
+        let bincode_opts = bincode::options()
+            .with_limit(MAX_LEARNER_BYTES)
+            .with_fixint_encoding()
+            .allow_trailing_bytes();
         let path = path.as_ref();
         if path.exists() {
             if let Ok(bytes) = std::fs::read(path) {
@@ -864,7 +870,7 @@ impl AutonomousLearner {
                     let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap_or([0; 4]));
                     if version == Self::BINARY_VERSION {
                         if let Ok(mut learner) =
-                            bincode::deserialize::<AutonomousLearner>(&bytes[8..])
+                            bincode_opts.deserialize::<AutonomousLearner>(&bytes[8..])
                         {
                             learner
                                 .candidate_memory
@@ -888,7 +894,9 @@ impl AutonomousLearner {
                             input_error_counts: HashMap<String, u32>,
                             rank_weights: RankWeights,
                         }
-                        if let Ok(old) = bincode::deserialize::<AutonomousLearnerV3>(&bytes[8..]) {
+                        if let Ok(old) =
+                            bincode_opts.deserialize::<AutonomousLearnerV3>(&bytes[8..])
+                        {
                             let mut learner = Self::new();
                             learner.observed_counts = old.observed_counts;
                             learner.learned_words = old.learned_words;
@@ -921,7 +929,9 @@ impl AutonomousLearner {
                             candidate_selection_counts: HashMap<String, u32>,
                             rank_weights: RankWeights,
                         }
-                        if let Ok(old) = bincode::deserialize::<AutonomousLearnerV2>(&bytes[8..]) {
+                        if let Ok(old) =
+                            bincode_opts.deserialize::<AutonomousLearnerV2>(&bytes[8..])
+                        {
                             let mut learner = Self::new();
                             learner.observed_counts = old.observed_counts;
                             learner.learned_words = old.learned_words;
