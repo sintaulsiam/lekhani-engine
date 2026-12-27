@@ -146,30 +146,93 @@ pub struct SpatialKeyCandidate {
 }
 
 /// Pre-allocated spatial layout model covering all keys on the active keyboard.
-#[derive(Debug, Clone, Default)]
+///
+/// Calibration offsets are isolated per profile key (e.g. `"avro_portrait"`,
+/// `"probaho_landscape"`) so switching layouts, orientations, or keyboard modes
+/// never cross-contaminates learned thumb offsets.
+#[derive(Debug, Clone)]
 pub struct SpatialTouchModel {
     keys: Vec<SpatialKey>,
-    learned_offsets: HashMap<String, (f32, f32)>,
+    active_profile: String,
+    profiles: HashMap<String, HashMap<String, (f32, f32)>>,
+}
+
+impl Default for SpatialTouchModel {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SpatialTouchModel {
+    pub const DEFAULT_PROFILE: &'static str = "default";
+
     pub fn new() -> Self {
+        let mut profiles = HashMap::with_capacity(8);
+        profiles.insert(
+            Self::DEFAULT_PROFILE.to_string(),
+            HashMap::with_capacity(40),
+        );
         Self {
             keys: Vec::with_capacity(40),
-            learned_offsets: HashMap::with_capacity(40),
+            active_profile: Self::DEFAULT_PROFILE.to_string(),
+            profiles,
+        }
+    }
+
+    /// Switches the active calibration profile (e.g. `"avro_portrait"`, `"probaho_landscape"`).
+    /// Harvests current key offsets into the previous profile before applying the new one.
+    pub fn set_profile(&mut self, profile: impl Into<String>) {
+        let next = profile.into();
+        let next = if next.is_empty() {
+            Self::DEFAULT_PROFILE.to_string()
+        } else {
+            next
+        };
+        if next == self.active_profile {
+            return;
+        }
+        self.harvest_active_offsets();
+        self.active_profile = next;
+        self.profiles
+            .entry(self.active_profile.clone())
+            .or_insert_with(|| HashMap::with_capacity(40));
+        self.apply_active_offsets();
+    }
+
+    /// Returns the active calibration profile key.
+    pub fn active_profile(&self) -> &str {
+        &self.active_profile
+    }
+
+    fn harvest_active_offsets(&mut self) {
+        let offsets = self
+            .profiles
+            .entry(self.active_profile.clone())
+            .or_insert_with(|| HashMap::with_capacity(40));
+        for key in &self.keys {
+            offsets.insert(key.label.clone(), key.get_relative_offsets());
+        }
+    }
+
+    fn apply_active_offsets(&mut self) {
+        let offsets = self.profiles.get(&self.active_profile);
+        for key in &mut self.keys {
+            if let Some(&(dx, dy)) = offsets.and_then(|m| m.get(&key.label)) {
+                key.apply_relative_offsets(dx, dy);
+            } else {
+                key.apply_relative_offsets(0.0, 0.0);
+            }
         }
     }
 
     /// Updates pre-computed key geometries on keyboard dimension/layout change,
-    /// while preserving personal touch calibration offsets.
+    /// while preserving personal touch calibration offsets for the active profile.
     pub fn update_geometry(&mut self, configs: Vec<KeyGeometry>) {
-        for key in &self.keys {
-            self.learned_offsets
-                .insert(key.label.clone(), key.get_relative_offsets());
-        }
+        self.harvest_active_offsets();
 
         self.keys.clear();
         self.keys.reserve(configs.len());
+        let offsets = self.profiles.get(&self.active_profile);
         for cfg in configs {
             let mut key = SpatialKey::new(
                 cfg.label.clone(),
@@ -178,34 +241,49 @@ impl SpatialTouchModel {
                 cfg.width,
                 cfg.height,
             );
-            if let Some(&(dx, dy)) = self.learned_offsets.get(&cfg.label) {
+            if let Some(&(dx, dy)) = offsets.and_then(|m| m.get(&cfg.label)) {
                 key.apply_relative_offsets(dx, dy);
             }
             self.keys.push(key);
         }
     }
 
-    /// Exports learned personal touch calibration offsets to a compact JSON string.
+    /// Exports all learned profile-keyed calibration offsets to a compact JSON string.
     pub fn export_calibration_json(&self) -> String {
-        serde_json::to_string(&self.learned_offsets).unwrap_or_else(|_| "{}".to_string())
+        serde_json::to_string(&self.profiles).unwrap_or_else(|_| "{}".to_string())
     }
 
-    /// Imports personal touch calibration offsets from JSON and updates active keys.
+    /// Imports calibration offsets from JSON and updates active keys.
+    /// Accepts both profile-keyed JSON (`{ "avro_portrait": { "a": [dx, dy] } }`)
+    /// and legacy flat JSON (`{ "a": [dx, dy] }`, loaded into the active profile).
     pub fn import_calibration_json(&mut self, json_str: &str) -> bool {
-        if let Ok(map) = serde_json::from_str::<HashMap<String, (f32, f32)>>(json_str) {
-            for (label, (dx, dy)) in &map {
-                self.learned_offsets.insert(label.clone(), (*dx, *dy));
-                for key in &mut self.keys {
-                    if key.label == *label {
-                        key.apply_relative_offsets(*dx, *dy);
-                        break;
-                    }
+        if let Ok(nested) =
+            serde_json::from_str::<HashMap<String, HashMap<String, (f32, f32)>>>(json_str)
+        {
+            for (profile, map) in nested {
+                let target = self
+                    .profiles
+                    .entry(profile)
+                    .or_insert_with(|| HashMap::with_capacity(map.len()));
+                for (label, (dx, dy)) in map {
+                    target.insert(label, (dx, dy));
                 }
             }
-            true
-        } else {
-            false
+            self.apply_active_offsets();
+            return true;
         }
+        if let Ok(flat) = serde_json::from_str::<HashMap<String, (f32, f32)>>(json_str) {
+            let target = self
+                .profiles
+                .entry(self.active_profile.clone())
+                .or_insert_with(|| HashMap::with_capacity(flat.len()));
+            for (label, (dx, dy)) in flat {
+                target.insert(label, (dx, dy));
+            }
+            self.apply_active_offsets();
+            return true;
+        }
+        false
     }
 
     /// Gets spatial log-probability for a specific key label given touch `(x, y)`.
@@ -222,11 +300,14 @@ impl SpatialTouchModel {
 
     /// Records a confirmed physical touch sample to dynamically calibrate personal touch centers.
     pub fn record_touch_sample(&mut self, label: &str, touch_x: f32, touch_y: f32) {
+        let offsets = self
+            .profiles
+            .entry(self.active_profile.clone())
+            .or_insert_with(|| HashMap::with_capacity(40));
         for key in &mut self.keys {
             if key.label == label {
                 key.calibrate_touch(touch_x, touch_y);
-                self.learned_offsets
-                    .insert(label.to_string(), key.get_relative_offsets());
+                offsets.insert(label.to_string(), key.get_relative_offsets());
                 break;
             }
         }
