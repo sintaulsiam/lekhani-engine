@@ -138,7 +138,7 @@ impl LekhaniParser {
                                     MatchType::Suffix => (end, end + n_len),
                                 };
 
-                                if s >= 0 && e < len as isize {
+                                if s >= 0 && e <= len as isize {
                                     &fixed[s as usize..e as usize] == needle
                                 } else {
                                     false
@@ -245,19 +245,12 @@ pub(crate) fn canonicalize_combining_marks(text: &mut String) {
 
     if text.contains('ঁ') {
         let replaced = text
-            .replace("ঁআ", "াঁ")
             .replace("ঁা", "াঁ")
-            .replace("ঁএ", "েঁ")
             .replace("ঁে", "েঁ")
-            .replace("ঁই", "িঁ")
             .replace("ঁি", "িঁ")
-            .replace("ঁউ", "ুঁ")
             .replace("ঁু", "ুঁ")
-            .replace("ঁও", "োঁ")
             .replace("ঁো", "োঁ")
-            .replace("ঁঐ", "ৈঁ")
             .replace("ঁৈ", "ৈঁ")
-            .replace("ঁঔ", "ৌঁ")
             .replace("ঁৌ", "ৌঁ")
             .replace("ঁৃ", "ৃঁ");
         *text = replaced;

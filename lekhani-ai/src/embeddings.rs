@@ -184,8 +184,6 @@ impl WordEmbeddings {
             if !inner.vectors.contains_key(&key) {
                 inner.vectors.insert(key, l2_normalize(vec));
                 loaded += 1;
-            } else {
-                loaded += 1;
             }
         }
 

@@ -207,13 +207,11 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
                     )));
                     i += 1;
                 }
-                other => {
-                    tokens.push(Stage0Token::new(TokenKind::Literal(format!(
-                        "\\{}",
-                        other as char
-                    ))));
-                    diagnostics.push(LpsWarning::W104UnknownEscape(other as char));
-                    i += 1;
+                _ => {
+                    let ch = input[i..].chars().next().unwrap();
+                    tokens.push(Stage0Token::new(TokenKind::Literal(format!("\\{}", ch))));
+                    diagnostics.push(LpsWarning::W104UnknownEscape(ch));
+                    i += ch.len_utf8();
                 }
             }
             continue;
@@ -293,10 +291,9 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
 
         // 6. Whitespace or punctuation (preserves as literal or finishes word)
         if !b.is_ascii_alphabetic() {
-            tokens.push(Stage0Token::new(TokenKind::Literal(
-                (b as char).to_string(),
-            )));
-            i += 1;
+            let ch = input[i..].chars().next().unwrap();
+            tokens.push(Stage0Token::new(TokenKind::Literal(ch.to_string())));
+            i += ch.len_utf8();
             continue;
         }
 

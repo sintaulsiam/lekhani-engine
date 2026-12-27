@@ -27,10 +27,24 @@ pub fn dequantize_log_prob(q: u8) -> f32 {
     QUANT_FLOOR + (q as f32 / 255.0) * (QUANT_CEIL - QUANT_FLOOR)
 }
 
+enum ModelStorage {
+    Mmap(Mmap),
+    Static(&'static [u8]),
+}
+
+impl ModelStorage {
+    #[inline]
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Mmap(m) => m.as_ref(),
+            Self::Static(s) => s,
+        }
+    }
+}
+
 /// Zero-copy reader for pre-compiled Bengali language model binary (LLM2 and LLM3)
 pub struct ZeroCopyLanguageModel {
-    _mmap: Option<Mmap>,
-    data: &'static [u8],
+    storage: ModelStorage,
     _total_words: usize,
     pub version: u32,
     vocab_count: usize,
@@ -67,10 +81,12 @@ impl std::fmt::Debug for ZeroCopyLanguageModel {
     }
 }
 
-unsafe impl Send for ZeroCopyLanguageModel {}
-unsafe impl Sync for ZeroCopyLanguageModel {}
-
 impl ZeroCopyLanguageModel {
+    #[inline]
+    fn data(&self) -> &[u8] {
+        self.storage.as_bytes()
+    }
+
     #[inline]
     pub fn vocab_count(&self) -> usize {
         self.vocab_count
@@ -100,15 +116,16 @@ impl ZeroCopyLanguageModel {
     pub fn from_file<P: AsRef<Path>>(path: P) -> Result<Self, std::io::Error> {
         let file = File::open(path)?;
         let mmap = unsafe { Mmap::map(&file)? };
-        // Safe: mmap is held in struct as _mmap, pointer remains valid for struct lifetime
-        let slice: &'static [u8] = unsafe { std::slice::from_raw_parts(mmap.as_ptr(), mmap.len()) };
-        let mut model = Self::from_slice(slice)?;
-        model._mmap = Some(mmap);
-        Ok(model)
+        Self::from_storage(ModelStorage::Mmap(mmap))
     }
 
     /// Read zero-copy model directly from an existing byte slice (for tests/embedded data)
     pub fn from_slice(data: &'static [u8]) -> Result<Self, std::io::Error> {
+        Self::from_storage(ModelStorage::Static(data))
+    }
+
+    fn from_storage(storage: ModelStorage) -> Result<Self, std::io::Error> {
+        let data = storage.as_bytes();
         if data.len() < 32 {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -160,10 +177,10 @@ impl ZeroCopyLanguageModel {
         let (fourgram_count, string_buffer_len, header_size) = if is_v3 {
             let four_count = u32::from_le_bytes(data[28..32].try_into().unwrap()) as usize;
             let str_len = u32::from_le_bytes(data[32..36].try_into().unwrap()) as usize;
-            (four_count, str_len, 36)
+            (four_count, str_len, 36usize)
         } else {
             let str_len = u32::from_le_bytes(data[28..32].try_into().unwrap()) as usize;
-            (0, str_len, 32)
+            (0, str_len, 32usize)
         };
 
         let vocab_bytes = vocab_count.checked_mul(6).ok_or_else(|| {
@@ -201,11 +218,26 @@ impl ZeroCopyLanguageModel {
         };
 
         let vocab_table_offset = header_size;
-        let unigrams_offset = vocab_table_offset + vocab_bytes;
-        let bigrams_offset = unigrams_offset + unigram_bytes;
-        let trigrams_offset = bigrams_offset + bigram_bytes;
-        let fourgrams_offset = trigrams_offset + trigram_bytes;
-        let string_buf_offset = fourgrams_offset + fourgram_bytes;
+        let unigrams_offset = vocab_table_offset.checked_add(vocab_bytes).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "unigrams offset overflow")
+        })?;
+        let bigrams_offset = unigrams_offset.checked_add(unigram_bytes).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "bigrams offset overflow")
+        })?;
+        let trigrams_offset = bigrams_offset.checked_add(bigram_bytes).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "trigrams offset overflow")
+        })?;
+        let fourgrams_offset = trigrams_offset.checked_add(trigram_bytes).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "fourgrams offset overflow")
+        })?;
+        let string_buf_offset = fourgrams_offset
+            .checked_add(fourgram_bytes)
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "string_buf offset overflow",
+                )
+            })?;
         let expected_size = string_buf_offset
             .checked_add(string_buffer_len)
             .ok_or_else(|| {
@@ -234,7 +266,15 @@ impl ZeroCopyLanguageModel {
 
         // Validate vocabulary table offsets and lengths
         for id in 0..vocab_count {
-            let entry_offset = vocab_table_offset + (id * 6);
+            let entry_offset = id
+                .checked_mul(6)
+                .and_then(|o| vocab_table_offset.checked_add(o))
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("Word entry {} table offset overflow", id),
+                    )
+                })?;
             let str_offset =
                 u32::from_le_bytes(data[entry_offset..entry_offset + 4].try_into().unwrap())
                     as usize;
@@ -263,8 +303,7 @@ impl ZeroCopyLanguageModel {
         }
 
         Ok(Self {
-            _mmap: None,
-            data,
+            storage,
             _total_words: total_words,
             version,
             vocab_count,
@@ -289,34 +328,28 @@ impl ZeroCopyLanguageModel {
 
     /// Retrieve raw bytes for word at index (zero allocations, no UTF-8 check)
     #[inline]
-    pub fn get_word_bytes(&self, word_id: u32) -> Option<&'static [u8]> {
+    pub fn get_word_bytes(&self, word_id: u32) -> Option<&[u8]> {
         let id = word_id as usize;
         if id >= self.vocab_count {
             return None;
         }
-        let entry_offset = self.vocab_table_offset + (id * 6);
-        let str_offset = u32::from_le_bytes(
-            self.data[entry_offset..entry_offset + 4]
-                .try_into()
-                .unwrap(),
-        ) as usize;
-        let str_len = u16::from_le_bytes(
-            self.data[entry_offset + 4..entry_offset + 6]
-                .try_into()
-                .unwrap(),
-        ) as usize;
+        let data = self.data();
+        let entry_offset = id
+            .checked_mul(6)
+            .and_then(|o| self.vocab_table_offset.checked_add(o))?;
+        let entry_end = entry_offset.checked_add(6)?;
+        let entry = data.get(entry_offset..entry_end)?;
+        let str_offset = u32::from_le_bytes(entry[0..4].try_into().unwrap()) as usize;
+        let str_len = u16::from_le_bytes(entry[4..6].try_into().unwrap()) as usize;
 
-        let start = self.string_buf_offset + str_offset;
-        let end = start + str_len;
-        if end > self.data.len() {
-            return None;
-        }
-        Some(&self.data[start..end])
+        let start = self.string_buf_offset.checked_add(str_offset)?;
+        let end = start.checked_add(str_len)?;
+        data.get(start..end)
     }
 
     /// Retrieve the UTF-8 word slice for a given word index (zero allocations)
     #[inline]
-    pub fn get_word(&self, word_id: u32) -> Option<&'static str> {
+    pub fn get_word(&self, word_id: u32) -> Option<&str> {
         let bytes = self.get_word_bytes(word_id)?;
         std::str::from_utf8(bytes).ok()
     }
@@ -350,20 +383,20 @@ impl ZeroCopyLanguageModel {
         if id >= self.unigram_count {
             return None;
         }
+        let data = self.data();
         if self.version == 3 {
             let offset = self.unigrams_offset + (id * 5);
-            let stored_id = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
+            let stored_id = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
             if stored_id == word_id {
-                Some(dequantize_log_prob(self.data[offset + 4]))
+                Some(dequantize_log_prob(data[offset + 4]))
             } else {
                 None
             }
         } else {
             let offset = self.unigrams_offset + (id * 8);
-            let stored_id = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
+            let stored_id = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
             if stored_id == word_id {
-                let prob =
-                    f32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
+                let prob = f32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
                 Some(prob)
             } else {
                 None
@@ -376,6 +409,7 @@ impl ZeroCopyLanguageModel {
         if self.bigram_count == 0 {
             return None;
         }
+        let data = self.data();
         let entry_size = if self.version == 3 { 9 } else { 12 };
         let mut low = 0;
         let mut high = self.bigram_count;
@@ -383,7 +417,7 @@ impl ZeroCopyLanguageModel {
         while low < high {
             let mid = low + (high - low) / 2;
             let offset = self.bigrams_offset + (mid * entry_size);
-            let mid_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
+            let mid_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
             if mid_w1 < w1_id {
                 low = mid + 1;
             } else {
@@ -394,16 +428,16 @@ impl ZeroCopyLanguageModel {
         let mut idx = low;
         while idx < self.bigram_count {
             let offset = self.bigrams_offset + (idx * entry_size);
-            let cur_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
+            let cur_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
             if cur_w1 != w1_id {
                 break;
             }
-            let cur_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
+            let cur_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
             if cur_w2 == w2_id {
                 let prob = if self.version == 3 {
-                    dequantize_log_prob(self.data[offset + 8])
+                    dequantize_log_prob(data[offset + 8])
                 } else {
-                    f32::from_le_bytes(self.data[offset + 8..offset + 12].try_into().unwrap())
+                    f32::from_le_bytes(data[offset + 8..offset + 12].try_into().unwrap())
                 };
                 return Some(prob);
             }
@@ -418,6 +452,7 @@ impl ZeroCopyLanguageModel {
         if self.trigram_count == 0 {
             return None;
         }
+        let data = self.data();
         let entry_size = if self.version == 3 { 13 } else { 16 };
         let target = ((w1_id as u64) << 32) | (w2_id as u64);
         let mut low = 0;
@@ -426,8 +461,8 @@ impl ZeroCopyLanguageModel {
         while low < high {
             let mid = low + (high - low) / 2;
             let offset = self.trigrams_offset + (mid * entry_size);
-            let mid_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
-            let mid_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
+            let mid_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            let mid_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
             let mid_pair = ((mid_w1 as u64) << 32) | (mid_w2 as u64);
             if mid_pair < target {
                 low = mid + 1;
@@ -439,17 +474,17 @@ impl ZeroCopyLanguageModel {
         let mut idx = low;
         while idx < self.trigram_count {
             let offset = self.trigrams_offset + (idx * entry_size);
-            let cur_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
-            let cur_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
+            let cur_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            let cur_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
             if cur_w1 != w1_id || cur_w2 != w2_id {
                 break;
             }
-            let cur_w3 = u32::from_le_bytes(self.data[offset + 8..offset + 12].try_into().unwrap());
+            let cur_w3 = u32::from_le_bytes(data[offset + 8..offset + 12].try_into().unwrap());
             if cur_w3 == w3_id {
                 let prob = if self.version == 3 {
-                    dequantize_log_prob(self.data[offset + 12])
+                    dequantize_log_prob(data[offset + 12])
                 } else {
-                    f32::from_le_bytes(self.data[offset + 12..offset + 16].try_into().unwrap())
+                    f32::from_le_bytes(data[offset + 12..offset + 16].try_into().unwrap())
                 };
                 return Some(prob);
             }
@@ -464,6 +499,7 @@ impl ZeroCopyLanguageModel {
         if self.fourgram_count == 0 {
             return None;
         }
+        let data = self.data();
         let entry_size = 17;
         let mut low = 0;
         let mut high = self.fourgram_count;
@@ -471,9 +507,9 @@ impl ZeroCopyLanguageModel {
         while low < high {
             let mid = low + (high - low) / 2;
             let offset = self.fourgrams_offset + (mid * entry_size);
-            let mid_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
-            let mid_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
-            let mid_w3 = u32::from_le_bytes(self.data[offset + 8..offset + 12].try_into().unwrap());
+            let mid_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            let mid_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
+            let mid_w3 = u32::from_le_bytes(data[offset + 8..offset + 12].try_into().unwrap());
 
             let cmp = mid_w1
                 .cmp(&w1_id)
@@ -490,16 +526,15 @@ impl ZeroCopyLanguageModel {
         let mut idx = low;
         while idx < self.fourgram_count {
             let offset = self.fourgrams_offset + (idx * entry_size);
-            let cur_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
-            let cur_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
-            let cur_w3 = u32::from_le_bytes(self.data[offset + 8..offset + 12].try_into().unwrap());
+            let cur_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            let cur_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
+            let cur_w3 = u32::from_le_bytes(data[offset + 8..offset + 12].try_into().unwrap());
             if cur_w1 != w1_id || cur_w2 != w2_id || cur_w3 != w3_id {
                 break;
             }
-            let cur_w4 =
-                u32::from_le_bytes(self.data[offset + 12..offset + 16].try_into().unwrap());
+            let cur_w4 = u32::from_le_bytes(data[offset + 12..offset + 16].try_into().unwrap());
             if cur_w4 == w4_id {
-                let prob = dequantize_log_prob(self.data[offset + 16]);
+                let prob = dequantize_log_prob(data[offset + 16]);
                 return Some(prob);
             }
             idx += 1;
@@ -520,6 +555,7 @@ impl ZeroCopyLanguageModel {
             return Vec::new();
         }
 
+        let data = self.data();
         let entry_size = if self.version == 3 { 9 } else { 12 };
         let mut low = 0;
         let mut high = self.bigram_count;
@@ -527,7 +563,7 @@ impl ZeroCopyLanguageModel {
         while low < high {
             let mid = low + (high - low) / 2;
             let offset = self.bigrams_offset + (mid * entry_size);
-            let mid_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
+            let mid_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
             if mid_w1 < w1_id {
                 low = mid + 1;
             } else {
@@ -539,11 +575,11 @@ impl ZeroCopyLanguageModel {
         let mut idx = low;
         while idx < self.bigram_count && results.len() < limit {
             let offset = self.bigrams_offset + (idx * entry_size);
-            let cur_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
+            let cur_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
             if cur_w1 != w1_id {
                 break;
             }
-            let cur_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
+            let cur_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
             if let Some(word_str) = self.get_word(cur_w2) {
                 results.push(word_str.to_string());
             }
@@ -570,6 +606,7 @@ impl ZeroCopyLanguageModel {
             return self.get_next_words(prev1, limit);
         }
 
+        let data = self.data();
         let entry_size = if self.version == 3 { 13 } else { 16 };
         let target = ((p2_id as u64) << 32) | (p1_id as u64);
         let mut low = 0;
@@ -578,8 +615,8 @@ impl ZeroCopyLanguageModel {
         while low < high {
             let mid = low + (high - low) / 2;
             let offset = self.trigrams_offset + (mid * entry_size);
-            let mid_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
-            let mid_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
+            let mid_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            let mid_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
             let mid_pair = ((mid_w1 as u64) << 32) | (mid_w2 as u64);
             if mid_pair < target {
                 low = mid + 1;
@@ -592,12 +629,12 @@ impl ZeroCopyLanguageModel {
         let mut idx = low;
         while idx < self.trigram_count && results.len() < limit {
             let offset = self.trigrams_offset + (idx * entry_size);
-            let cur_w1 = u32::from_le_bytes(self.data[offset..offset + 4].try_into().unwrap());
-            let cur_w2 = u32::from_le_bytes(self.data[offset + 4..offset + 8].try_into().unwrap());
+            let cur_w1 = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            let cur_w2 = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().unwrap());
             if cur_w1 != p2_id || cur_w2 != p1_id {
                 break;
             }
-            let cur_w3 = u32::from_le_bytes(self.data[offset + 8..offset + 12].try_into().unwrap());
+            let cur_w3 = u32::from_le_bytes(data[offset + 8..offset + 12].try_into().unwrap());
             if let Some(word_str) = self.get_word(cur_w3) {
                 results.push(word_str.to_string());
             }

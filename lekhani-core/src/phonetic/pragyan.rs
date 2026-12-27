@@ -202,7 +202,13 @@ impl MmapPragyanContexts {
         }
         let order = u64::from_le_bytes(mmap[8..16].try_into().unwrap()) as usize;
         let src_len = u64::from_le_bytes(mmap[16..24].try_into().unwrap());
-        if src_len != expected_source_len || mmap.len() < 24 + order * 24 {
+        let level_table_bytes = order.checked_mul(24).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "PRGY order overflow")
+        })?;
+        let header_end = 24usize.checked_add(level_table_bytes).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "PRGY header overflow")
+        })?;
+        if src_len != expected_source_len || mmap.len() < header_end {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "PRGY v2 source length mismatch or truncated",
@@ -214,6 +220,41 @@ impl MmapPragyanContexts {
             let count = u64::from_le_bytes(mmap[base..base + 8].try_into().unwrap()) as usize;
             let e_off = u64::from_le_bytes(mmap[base + 8..base + 16].try_into().unwrap()) as usize;
             let t_off = u64::from_le_bytes(mmap[base + 16..base + 24].try_into().unwrap()) as usize;
+            let entries_bytes = count.checked_mul(Self::ENTRY_SIZE).ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "PRGY entries overflow")
+            })?;
+            let entries_end = e_off.checked_add(entries_bytes).ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, "PRGY e_off overflow")
+            })?;
+            if e_off < header_end || entries_end > mmap.len() || t_off < header_end || t_off > mmap.len() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "PRGY level table offset out of bounds",
+                ));
+            }
+            for j in 0..count {
+                let off = e_off + j * Self::ENTRY_SIZE;
+                let t_len =
+                    u16::from_le_bytes(mmap[off + 14..off + 16].try_into().unwrap()) as usize;
+                let t_start =
+                    u32::from_le_bytes(mmap[off + 16..off + 20].try_into().unwrap()) as usize;
+                let t_end = t_start
+                    .checked_add(t_len)
+                    .and_then(|n| n.checked_mul(Self::TRANS_SIZE))
+                    .and_then(|b| t_off.checked_add(b))
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "PRGY transition range overflow",
+                        )
+                    })?;
+                if t_end > mmap.len() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "PRGY transition range out of bounds",
+                    ));
+                }
+            }
             levels.push((count, e_off, t_off));
         }
         Ok(Self {
@@ -237,8 +278,11 @@ impl MmapPragyanContexts {
         let mut hi = count;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let off = e_off + mid * Self::ENTRY_SIZE;
-            if off + Self::ENTRY_SIZE > self.mmap.len() {
+            let off = mid
+                .checked_mul(Self::ENTRY_SIZE)
+                .and_then(|o| e_off.checked_add(o))?;
+            let off_end = off.checked_add(Self::ENTRY_SIZE)?;
+            if off_end > self.mmap.len() {
                 return None;
             }
             let h = u64::from_le_bytes(self.mmap[off..off + 8].try_into().unwrap());
@@ -260,8 +304,17 @@ impl MmapPragyanContexts {
                 let mut unit_count = 0.0f32;
                 while tlo < thi {
                     let tmid = tlo + (thi - tlo) / 2;
-                    let toff = t_off + (t_start + tmid) * Self::TRANS_SIZE;
-                    if toff + Self::TRANS_SIZE > self.mmap.len() {
+                    let Some(toff) = t_start
+                        .checked_add(tmid)
+                        .and_then(|idx| idx.checked_mul(Self::TRANS_SIZE))
+                        .and_then(|o| t_off.checked_add(o))
+                    else {
+                        break;
+                    };
+                    let Some(toff_end) = toff.checked_add(Self::TRANS_SIZE) else {
+                        break;
+                    };
+                    if toff_end > self.mmap.len() {
                         break;
                     }
                     let u = u16::from_le_bytes(self.mmap[toff..toff + 2].try_into().unwrap());

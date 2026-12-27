@@ -67,16 +67,7 @@ pub fn compute_sha256_hex(bytes: &[u8]) -> String {
         0xc67178f2,
     ];
 
-    let bit_len = (bytes.len() as u64) * 8;
-    let mut msg = Vec::with_capacity(bytes.len() + 64);
-    msg.extend_from_slice(bytes);
-    msg.push(0x80);
-    while (msg.len() + 8) % 64 != 0 {
-        msg.push(0x00);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-
-    for chunk in msg.chunks_exact(64) {
+    let mut process_block = |chunk: &[u8]| {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -134,6 +125,23 @@ pub fn compute_sha256_hex(bytes: &[u8]) -> String {
         h[5] = h[5].wrapping_add(f);
         h[6] = h[6].wrapping_add(g);
         h[7] = h[7].wrapping_add(h_val);
+    };
+
+    let mut chunks = bytes.chunks_exact(64);
+    for chunk in &mut chunks {
+        process_block(chunk);
+    }
+
+    let rem = chunks.remainder();
+    let mut tail = [0u8; 128];
+    tail[..rem.len()].copy_from_slice(rem);
+    tail[rem.len()] = 0x80;
+    let tail_len = if rem.len() < 56 { 64 } else { 128 };
+    let bit_len = (bytes.len() as u64).wrapping_mul(8);
+    tail[tail_len - 8..tail_len].copy_from_slice(&bit_len.to_be_bytes());
+    process_block(&tail[..64]);
+    if tail_len == 128 {
+        process_block(&tail[64..128]);
     }
 
     use std::fmt::Write;

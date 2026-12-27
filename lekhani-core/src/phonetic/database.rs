@@ -69,8 +69,18 @@ impl MmapSkeletonBacking {
 
     #[inline]
     fn index_slice(&self, start: usize, len: usize) -> &[u32] {
-        let off = self.indices_offset() + start * 4;
-        let end = off + len * 4;
+        let Some(off) = start
+            .checked_mul(4)
+            .and_then(|o| self.indices_offset().checked_add(o))
+        else {
+            return &[];
+        };
+        let Some(byte_len) = len.checked_mul(4) else {
+            return &[];
+        };
+        let Some(end) = off.checked_add(byte_len) else {
+            return &[];
+        };
         if end > self.mmap.len() {
             return &[];
         }
@@ -180,23 +190,51 @@ impl CompactSkeletonIndex {
                 ))
             }
         };
-        let mut f = std::fs::File::create(path)?;
-        f.write_all(MmapSkeletonBacking::MAGIC)?;
-        f.write_all(&MmapSkeletonBacking::VERSION.to_le_bytes())?;
-        f.write_all(&(hashes.len() as u32).to_le_bytes())?;
-        f.write_all(&(indices.len() as u32).to_le_bytes())?;
-        f.write_all(&dict_hash.to_le_bytes())?;
-        for &h in hashes {
-            f.write_all(&h.to_le_bytes())?;
+        let path_ref = path.as_ref();
+        static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+        let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let file_name = path_ref
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("skeleton_index");
+        let tmp_path = path_ref.with_file_name(format!(
+            ".{}.tmp.{}.{}",
+            file_name,
+            std::process::id(),
+            seq
+        ));
+
+        let write_res = (|| {
+            let mut f = std::fs::File::create(&tmp_path)?;
+            f.write_all(MmapSkeletonBacking::MAGIC)?;
+            f.write_all(&MmapSkeletonBacking::VERSION.to_le_bytes())?;
+            f.write_all(&(hashes.len() as u32).to_le_bytes())?;
+            f.write_all(&(indices.len() as u32).to_le_bytes())?;
+            f.write_all(&dict_hash.to_le_bytes())?;
+            for &h in hashes {
+                f.write_all(&h.to_le_bytes())?;
+            }
+            for &(start, len) in ranges {
+                let mut rec = [0u8; 8];
+                rec[0..4].copy_from_slice(&start.to_le_bytes());
+                rec[4] = len;
+                f.write_all(&rec)?;
+            }
+            for &idx in indices {
+                f.write_all(&idx.to_le_bytes())?;
+            }
+            f.sync_all()?;
+            Ok::<(), std::io::Error>(())
+        })();
+
+        if let Err(e) = write_res {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(e);
         }
-        for &(start, len) in ranges {
-            let mut rec = [0u8; 8];
-            rec[0..4].copy_from_slice(&start.to_le_bytes());
-            rec[4] = len;
-            f.write_all(&rec)?;
-        }
-        for &idx in indices {
-            f.write_all(&idx.to_le_bytes())?;
+
+        if let Err(e) = std::fs::rename(&tmp_path, path_ref) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(e);
         }
         Ok(())
     }
@@ -238,9 +276,10 @@ impl CompactSkeletonIndex {
                 ));
             }
         }
-        let expected_len = MmapSkeletonBacking::HEADER_LEN
-            .checked_add(hash_count.saturating_mul(16))
-            .and_then(|s| s.checked_add(index_count.saturating_mul(4)))
+        let expected_len = hash_count
+            .checked_mul(16)
+            .and_then(|h| MmapSkeletonBacking::HEADER_LEN.checked_add(h))
+            .and_then(|s| index_count.checked_mul(4).and_then(|i| s.checked_add(i)))
             .ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, "LKSK size overflow")
             })?;

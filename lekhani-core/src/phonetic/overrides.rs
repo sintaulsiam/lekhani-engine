@@ -243,18 +243,68 @@ impl ZeroCopyOverrides {
             .checked_mul(Self::CAND_RECORD_LEN)
             .ok_or("Overflow cands len")?;
 
-        if keys_offset + keys_total > data.len() {
+        let keys_end = keys_offset
+            .checked_add(keys_total)
+            .ok_or("Overflow keys end")?;
+        let cands_end = cands_offset
+            .checked_add(cands_total)
+            .ok_or("Overflow cands end")?;
+        let strings_end = strings_offset
+            .checked_add(strings_len)
+            .ok_or("Overflow strings end")?;
+
+        if keys_end > data.len() {
             return Err("Keys table out of bounds");
         }
-        if cands_offset + cands_total > data.len() {
+        if cands_end > data.len() {
             return Err("Candidates table out of bounds");
         }
-        if strings_offset + strings_len > data.len() {
+        if strings_end > data.len() {
             return Err("Strings buffer out of bounds");
         }
 
-        std::str::from_utf8(&data[strings_offset..strings_offset + strings_len])
+        let strings_str = std::str::from_utf8(&data[strings_offset..strings_end])
             .map_err(|_| "Invalid UTF-8 in strings buffer")?;
+
+        for i in 0..key_count {
+            let pos = keys_offset + i * Self::KEY_RECORD_LEN;
+            let k_off = u32::from_le_bytes(data[pos..pos + 4].try_into().unwrap()) as usize;
+            let k_len = u16::from_le_bytes(data[pos + 4..pos + 6].try_into().unwrap()) as usize;
+            let cand_start =
+                u32::from_le_bytes(data[pos + 6..pos + 10].try_into().unwrap()) as usize;
+            let cand_entry_count =
+                u16::from_le_bytes(data[pos + 10..pos + 12].try_into().unwrap()) as usize;
+            let k_end = k_off.checked_add(k_len).ok_or("Key string overflow")?;
+            if k_end > strings_len
+                || !strings_str.is_char_boundary(k_off)
+                || !strings_str.is_char_boundary(k_end)
+            {
+                return Err("Key string out of bounds or invalid UTF-8 boundary");
+            }
+            if cand_entry_count > 0 {
+                let c_end = cand_start
+                    .checked_add(cand_entry_count)
+                    .ok_or("Candidate range overflow")?;
+                if c_end > cand_count {
+                    return Err("Candidate range out of bounds");
+                }
+            }
+        }
+
+        for i in 0..cand_count {
+            let c_pos = cands_offset + i * Self::CAND_RECORD_LEN;
+            let b_off = u32::from_le_bytes(data[c_pos..c_pos + 4].try_into().unwrap()) as usize;
+            let b_len = u16::from_le_bytes(data[c_pos + 4..c_pos + 6].try_into().unwrap()) as usize;
+            let b_end = b_off
+                .checked_add(b_len)
+                .ok_or("Candidate string overflow")?;
+            if b_end > strings_len
+                || !strings_str.is_char_boundary(b_off)
+                || !strings_str.is_char_boundary(b_end)
+            {
+                return Err("Candidate string out of bounds or invalid UTF-8 boundary");
+            }
+        }
 
         Ok(Self {
             buffer,
@@ -283,45 +333,62 @@ impl ZeroCopyOverrides {
             return None;
         }
         let data = self.buffer.as_ref();
-        let strings = &data[self.strings_offset..self.strings_offset + self.strings_len];
+        let strings_end = self.strings_offset.checked_add(self.strings_len)?;
+        let strings = data.get(self.strings_offset..strings_end)?;
 
         let mut low = 0;
         let mut high = self.key_count;
 
         while low < high {
-            let mid = (low + high) / 2;
-            let pos = self.keys_offset + mid * Self::KEY_RECORD_LEN;
-            let k_off = u32::from_le_bytes(data[pos..pos + 4].try_into().unwrap()) as usize;
-            let k_len = u16::from_le_bytes(data[pos + 4..pos + 6].try_into().unwrap()) as usize;
+            let mid = low + (high - low) / 2;
+            let pos = mid
+                .checked_mul(Self::KEY_RECORD_LEN)
+                .and_then(|o| self.keys_offset.checked_add(o))?;
+            let rec = data.get(pos..pos.checked_add(Self::KEY_RECORD_LEN)?)?;
+            let k_off = u32::from_le_bytes(rec[0..4].try_into().unwrap()) as usize;
+            let k_len = u16::from_le_bytes(rec[4..6].try_into().unwrap()) as usize;
+            let k_end = k_off.checked_add(k_len)?;
 
-            let key_str = unsafe { std::str::from_utf8_unchecked(&strings[k_off..k_off + k_len]) };
+            let key_str = std::str::from_utf8(strings.get(k_off..k_end)?).ok()?;
 
             match key_str.cmp(query) {
                 Ordering::Less => low = mid + 1,
                 Ordering::Greater => high = mid,
                 Ordering::Equal => {
-                    let cand_start =
-                        u32::from_le_bytes(data[pos + 6..pos + 10].try_into().unwrap()) as usize;
-                    let cand_count =
-                        u16::from_le_bytes(data[pos + 10..pos + 12].try_into().unwrap()) as usize;
+                    let cand_start = u32::from_le_bytes(rec[6..10].try_into().unwrap()) as usize;
+                    let cand_count = u16::from_le_bytes(rec[10..12].try_into().unwrap()) as usize;
 
                     let mut entry = OverrideEntry::new();
                     for i in 0..cand_count.min(MAX_OVERRIDE_CANDIDATES) {
-                        let c_idx = cand_start + i;
+                        let Some(c_idx) = cand_start.checked_add(i) else {
+                            break;
+                        };
                         if c_idx >= self.cand_count {
                             break;
                         }
-                        let c_pos = self.cands_offset + c_idx * Self::CAND_RECORD_LEN;
-                        let b_off =
-                            u32::from_le_bytes(data[c_pos..c_pos + 4].try_into().unwrap()) as usize;
-                        let b_len =
-                            u16::from_le_bytes(data[c_pos + 4..c_pos + 6].try_into().unwrap())
-                                as usize;
-                        let conf =
-                            f32::from_le_bytes(data[c_pos + 6..c_pos + 10].try_into().unwrap());
-
-                        let bengali_str = unsafe {
-                            std::str::from_utf8_unchecked(&strings[b_off..b_off + b_len])
+                        let Some(c_pos) = c_idx
+                            .checked_mul(Self::CAND_RECORD_LEN)
+                            .and_then(|o| self.cands_offset.checked_add(o))
+                        else {
+                            break;
+                        };
+                        let Some(c_end) = c_pos.checked_add(Self::CAND_RECORD_LEN) else {
+                            break;
+                        };
+                        let Some(c_rec) = data.get(c_pos..c_end) else {
+                            break;
+                        };
+                        let b_off = u32::from_le_bytes(c_rec[0..4].try_into().unwrap()) as usize;
+                        let b_len = u16::from_le_bytes(c_rec[4..6].try_into().unwrap()) as usize;
+                        let conf = f32::from_le_bytes(c_rec[6..10].try_into().unwrap());
+                        let Some(b_end) = b_off.checked_add(b_len) else {
+                            break;
+                        };
+                        let Some(b_bytes) = strings.get(b_off..b_end) else {
+                            break;
+                        };
+                        let Ok(bengali_str) = std::str::from_utf8(b_bytes) else {
+                            break;
                         };
                         entry.push(bengali_str, conf);
                     }
@@ -343,17 +410,39 @@ impl ZeroCopyOverrides {
             return Vec::new();
         }
         let data = self.buffer.as_ref();
-        let strings = &data[self.strings_offset..self.strings_offset + self.strings_len];
+        let Some(strings_end) = self.strings_offset.checked_add(self.strings_len) else {
+            return Vec::new();
+        };
+        let Some(strings) = data.get(self.strings_offset..strings_end) else {
+            return Vec::new();
+        };
 
         let mut low = 0;
         let mut high = self.key_count;
 
         while low < high {
-            let mid = (low + high) / 2;
-            let pos = self.keys_offset + mid * Self::KEY_RECORD_LEN;
-            let k_off = u32::from_le_bytes(data[pos..pos + 4].try_into().unwrap()) as usize;
-            let k_len = u16::from_le_bytes(data[pos + 4..pos + 6].try_into().unwrap()) as usize;
-            let key_str = unsafe { std::str::from_utf8_unchecked(&strings[k_off..k_off + k_len]) };
+            let mid = low + (high - low) / 2;
+            let Some(pos) = mid
+                .checked_mul(Self::KEY_RECORD_LEN)
+                .and_then(|o| self.keys_offset.checked_add(o))
+            else {
+                return Vec::new();
+            };
+            let Some(rec) = pos
+                .checked_add(Self::KEY_RECORD_LEN)
+                .and_then(|e| data.get(pos..e))
+            else {
+                return Vec::new();
+            };
+            let k_off = u32::from_le_bytes(rec[0..4].try_into().unwrap()) as usize;
+            let k_len = u16::from_le_bytes(rec[4..6].try_into().unwrap()) as usize;
+            let Some(key_str) = k_off
+                .checked_add(k_len)
+                .and_then(|e| strings.get(k_off..e))
+                .and_then(|b| std::str::from_utf8(b).ok())
+            else {
+                return Vec::new();
+            };
             if key_str < prefix {
                 low = mid + 1;
             } else {
@@ -366,38 +455,70 @@ impl ZeroCopyOverrides {
             if results.len() >= limit {
                 break;
             }
-            let pos = self.keys_offset + idx * Self::KEY_RECORD_LEN;
-            let k_len = u16::from_le_bytes(data[pos + 4..pos + 6].try_into().unwrap()) as usize;
+            let Some(pos) = idx
+                .checked_mul(Self::KEY_RECORD_LEN)
+                .and_then(|o| self.keys_offset.checked_add(o))
+            else {
+                break;
+            };
+            let Some(rec) = pos
+                .checked_add(Self::KEY_RECORD_LEN)
+                .and_then(|e| data.get(pos..e))
+            else {
+                break;
+            };
+            let k_len = u16::from_le_bytes(rec[4..6].try_into().unwrap()) as usize;
             if max_key_len > 0 && k_len > max_key_len {
                 continue;
             }
-            let k_off = u32::from_le_bytes(data[pos..pos + 4].try_into().unwrap()) as usize;
-            let key_str = unsafe { std::str::from_utf8_unchecked(&strings[k_off..k_off + k_len]) };
+            let k_off = u32::from_le_bytes(rec[0..4].try_into().unwrap()) as usize;
+            let Some(key_str) = k_off
+                .checked_add(k_len)
+                .and_then(|e| strings.get(k_off..e))
+                .and_then(|b| std::str::from_utf8(b).ok())
+            else {
+                break;
+            };
             if !key_str.starts_with(prefix) {
                 break;
             }
             if key_str == prefix {
                 continue;
             }
-            let cand_start =
-                u32::from_le_bytes(data[pos + 6..pos + 10].try_into().unwrap()) as usize;
-            let cand_count =
-                u16::from_le_bytes(data[pos + 10..pos + 12].try_into().unwrap()) as usize;
+            let cand_start = u32::from_le_bytes(rec[6..10].try_into().unwrap()) as usize;
+            let cand_count = u16::from_le_bytes(rec[10..12].try_into().unwrap()) as usize;
 
             let mut entry = OverrideEntry::new();
             for i in 0..cand_count.min(MAX_OVERRIDE_CANDIDATES) {
-                let c_idx = cand_start + i;
+                let Some(c_idx) = cand_start.checked_add(i) else {
+                    break;
+                };
                 if c_idx >= self.cand_count {
                     break;
                 }
-                let c_pos = self.cands_offset + c_idx * Self::CAND_RECORD_LEN;
-                let b_off = u32::from_le_bytes(data[c_pos..c_pos + 4].try_into().unwrap()) as usize;
-                let b_len =
-                    u16::from_le_bytes(data[c_pos + 4..c_pos + 6].try_into().unwrap()) as usize;
-                let conf = f32::from_le_bytes(data[c_pos + 6..c_pos + 10].try_into().unwrap());
+                let Some(c_pos) = c_idx
+                    .checked_mul(Self::CAND_RECORD_LEN)
+                    .and_then(|o| self.cands_offset.checked_add(o))
+                else {
+                    break;
+                };
+                let Some(c_rec) = c_pos
+                    .checked_add(Self::CAND_RECORD_LEN)
+                    .and_then(|e| data.get(c_pos..e))
+                else {
+                    break;
+                };
+                let b_off = u32::from_le_bytes(c_rec[0..4].try_into().unwrap()) as usize;
+                let b_len = u16::from_le_bytes(c_rec[4..6].try_into().unwrap()) as usize;
+                let conf = f32::from_le_bytes(c_rec[6..10].try_into().unwrap());
 
-                let bengali_str =
-                    unsafe { std::str::from_utf8_unchecked(&strings[b_off..b_off + b_len]) };
+                let Some(bengali_str) = b_off
+                    .checked_add(b_len)
+                    .and_then(|e| strings.get(b_off..e))
+                    .and_then(|b| std::str::from_utf8(b).ok())
+                else {
+                    break;
+                };
                 entry.push(bengali_str, conf);
             }
             results.push((key_str, entry));

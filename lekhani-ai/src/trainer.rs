@@ -542,30 +542,65 @@ impl TrainedLanguageModelData {
         let trigram_count = u32::from_le_bytes(data[24..28].try_into().unwrap()) as usize;
 
         let (fourgram_count, string_buffer_len, header_size) = if is_v3 {
+            if data.len() < 36 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Binary data too short for LLM3 header",
+                ));
+            }
             let four = u32::from_le_bytes(data[28..32].try_into().unwrap()) as usize;
             let str_len = u32::from_le_bytes(data[32..36].try_into().unwrap()) as usize;
-            (four, str_len, 36)
+            (four, str_len, 36usize)
         } else {
             let str_len = u32::from_le_bytes(data[28..32].try_into().unwrap()) as usize;
-            (0, str_len, 32)
+            (0, str_len, 32usize)
         };
 
-        let expected_size = if is_v3 {
-            header_size
-                + (vocab_count * 6)
-                + (unigram_count * 5)
-                + (bigram_count * 9)
-                + (trigram_count * 13)
-                + (fourgram_count * 17)
-                + string_buffer_len
+        let vocab_bytes = vocab_count.checked_mul(6).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, "vocab_count overflow")
+        })?;
+        let (unigram_bytes, bigram_bytes, trigram_bytes, fourgram_bytes) = if is_v3 {
+            (
+                unigram_count.checked_mul(5),
+                bigram_count.checked_mul(9),
+                trigram_count.checked_mul(13),
+                fourgram_count.checked_mul(17),
+            )
         } else {
-            header_size
-                + (vocab_count * 6)
-                + (unigram_count * 8)
-                + (bigram_count * 12)
-                + (trigram_count * 16)
-                + string_buffer_len
+            (
+                unigram_count.checked_mul(8),
+                bigram_count.checked_mul(12),
+                trigram_count.checked_mul(16),
+                Some(0),
+            )
         };
+        let (unigram_bytes, bigram_bytes, trigram_bytes, fourgram_bytes) = match (
+            unigram_bytes,
+            bigram_bytes,
+            trigram_bytes,
+            fourgram_bytes,
+        ) {
+            (Some(u), Some(b), Some(t), Some(f)) => (u, b, t, f),
+            _ => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Binary language model section size overflow",
+                ));
+            }
+        };
+        let expected_size = header_size
+            .checked_add(vocab_bytes)
+            .and_then(|s| s.checked_add(unigram_bytes))
+            .and_then(|s| s.checked_add(bigram_bytes))
+            .and_then(|s| s.checked_add(trigram_bytes))
+            .and_then(|s| s.checked_add(fourgram_bytes))
+            .and_then(|s| s.checked_add(string_buffer_len))
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Binary language model size overflow",
+                )
+            })?;
 
         if data.len() < expected_size {
             return Err(std::io::Error::new(
@@ -587,31 +622,19 @@ impl TrainedLanguageModelData {
 
         // Unigrams cursor
         let unigrams_start = cursor;
-        cursor += if is_v3 {
-            unigram_count * 5
-        } else {
-            unigram_count * 8
-        };
+        cursor += unigram_bytes;
 
         // Bigrams cursor
         let bigrams_start = cursor;
-        cursor += if is_v3 {
-            bigram_count * 9
-        } else {
-            bigram_count * 12
-        };
+        cursor += bigram_bytes;
 
         // Trigrams cursor
         let trigrams_start = cursor;
-        cursor += if is_v3 {
-            trigram_count * 13
-        } else {
-            trigram_count * 16
-        };
+        cursor += trigram_bytes;
 
         // Fourgrams cursor
         let fourgrams_start = cursor;
-        cursor += if is_v3 { fourgram_count * 17 } else { 0 };
+        cursor += fourgram_bytes;
 
         // String buffer
         let string_buf_bytes = &data[cursor..cursor + string_buffer_len];
@@ -620,11 +643,19 @@ impl TrainedLanguageModelData {
 
         let mut words = Vec::with_capacity(vocab_count);
         for (offset, len) in vocab_offsets_lens {
-            let end = offset + len;
-            if end > string_buf.len() {
+            let end = offset.checked_add(len).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Vocab string offset overflow",
+                )
+            })?;
+            if end > string_buf.len()
+                || !string_buf.is_char_boundary(offset)
+                || !string_buf.is_char_boundary(end)
+            {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
-                    "Vocab string out of bounds",
+                    "Vocab string out of bounds or invalid UTF-8 boundary",
                 ));
             }
             words.push(string_buf[offset..end].to_string());

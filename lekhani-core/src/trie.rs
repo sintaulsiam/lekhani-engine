@@ -48,10 +48,16 @@ impl MmapTrieBacking {
 
     #[inline]
     fn word_at(&self, entry: &TrieEntry) -> &str {
-        let start = self.buf_offset + entry.offset as usize;
-        let end = start + entry.len as usize;
-        // UTF-8 validity and bounds are verified once in `from_file`.
-        unsafe { std::str::from_utf8_unchecked(&self.mmap[start..end]) }
+        let Some(start) = self.buf_offset.checked_add(entry.offset as usize) else {
+            return "";
+        };
+        let Some(end) = start.checked_add(entry.len as usize) else {
+            return "";
+        };
+        let Some(slice) = self.mmap.get(start..end) else {
+            return "";
+        };
+        std::str::from_utf8(slice).unwrap_or("")
     }
 
     #[inline]
@@ -117,22 +123,34 @@ impl MmapTrieBacking {
             ));
         }
         // Validate UTF-8 buffer once up front.
-        std::str::from_utf8(&mmap[buf_offset..buf_offset + buf_len]).map_err(|e| {
+        let buf_str = std::str::from_utf8(&mmap[buf_offset..buf_offset + buf_len]).map_err(|e| {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 format!("Invalid UTF-8 in trie buffer: {}", e),
             )
         })?;
-        // Bounds-check every entry once so `word_at` never panics.
+        // Bounds-check and UTF-8 char-boundary-check every entry once so `word_at` never panics.
         for i in 0..entry_count {
             let off = Self::HEADER_LEN + i * Self::ENTRY_LEN;
             let d = &mmap[off..off + Self::ENTRY_LEN];
             let offset = u32::from_le_bytes(d[0..4].try_into().unwrap()) as usize;
             let len = u16::from_le_bytes(d[4..6].try_into().unwrap()) as usize;
-            if offset.saturating_add(len) > buf_len {
+            let end = offset.checked_add(len).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Trie entry offset overflow",
+                )
+            })?;
+            if end > buf_len {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     "Trie entry offset out of bounds",
+                ));
+            }
+            if !buf_str.is_char_boundary(offset) || !buf_str.is_char_boundary(end) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Trie entry splits a multi-byte UTF-8 character",
                 ));
             }
         }
