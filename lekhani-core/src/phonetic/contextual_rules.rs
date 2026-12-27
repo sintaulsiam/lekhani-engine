@@ -149,6 +149,11 @@ pub fn apply_contextual_homophone_rules_with_right(
         "hera" => Some("হেরা"),
         "ogo" => Some("অগো"),
         "thika" => Some("থিকা"),
+        "kamda" => Some("কামটা"),
+        "danraya" => Some("দাঁড়ায়া"),
+        "shunsi" => Some("শুনেছি"),
+        "dekhsi" => Some("দেখেছি"),
+        "bolteci" => Some("বলছি"),
         _ => None,
     };
     if let Some(target) = banglish_match {
@@ -191,6 +196,11 @@ pub fn apply_contextual_homophone_rules_with_right(
         } else {
             None
         }
+    } else if middle.eq_ignore_ascii_case("khata") && has_ctx(&["কাজে", "কাজ"]) {
+        Some("খাটা")
+    } else if middle.eq_ignore_ascii_case("kene") && has_ctx(&["বই", "জামা", "কাপড়", "ফোন"])
+    {
+        Some("কেনা")
     } else if middle.eq_ignore_ascii_case("tini")
         && !context.last().is_some_and(|c| {
             c.chars()
