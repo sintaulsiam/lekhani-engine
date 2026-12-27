@@ -96,7 +96,8 @@ fn strip_edge_punctuation(s: &str) -> &str {
 
 fn is_valid_learner_token(s: &str) -> bool {
     let clean = s.trim();
-    if clean.is_empty() || clean.contains(char::is_whitespace) {
+    if clean.is_empty() || clean.contains(char::is_whitespace) || clean.contains([',', ';', '।'])
+    {
         return false;
     }
     if clean.chars().count() < 2 {
