@@ -142,3 +142,22 @@ Before concluding any task or reporting progress, all 5 checks must pass:
 
 To run diagnostic evaluations on Dev misses:
 `cargo run --release -p lekhani-core --bin diagnose_dev`
+
+---
+
+## 7. 🔒 Soundness, Unicode & Test Guardrails (Learned from Ecosystem Audit)
+
+1. **Zero-UB Binary & `mmap` Parsing (`panic = "abort"` in release)**:
+   - Never transmute owned `Mmap` bytes to `&'static [u8]`; tie borrowed lifetimes strictly to `&self` (e.g. `ModelStorage`).
+   - Always validate magic, version, `checked_mul`/`checked_add`, `usize::try_from` (32-bit ARMv7 safety!), slice bounds, UTF-8 validity, and `is_char_boundary()` before constructing `&str` (prefer safe `std::str::from_utf8` over `from_utf8_unchecked`).
+   - Never call unbounded `bincode::deserialize*` on disk files; always use `bincode::options().with_limit(MAX_BYTES).with_fixint_encoding().allow_trailing_bytes()`.
+   - Always write sidecar files that may be `mmap`'d (e.g. `skeleton_index.bin`, `pragyan_unit_lm`) atomically via temp file + `sync_all()` + rename.
+   - Never copy entire mmap'd assets into a `Vec` for hashing; stream directly from the slice.
+2. **Parser, Unicode & Ranking Discipline**:
+   - `lekhani-parser` must stay `crate-type = ["rlib"]` to avoid unhashed `cdylib`/`rlib` release artifact collisions (put WASM `cdylib` in a dedicated wrapper crate if needed).
+   - Keep `lekhani-parser` hot paths zero-alloc (`Cow::Borrowed` fast paths, direct slices in `convert_mixed_into`, single-pass lazy `canonicalize_combining_marks`).
+   - In LPS `stage0.rs`, clear `pending_split` on every non-phonetic boundary and validate host token classes before setting `has_join`/`has_chandrabindu`. In `stage2.rs`, never emit chandrabindu between a consonant and virama.
+   - `CandidateReranker::rerank` must never demote `lookup_override`, `get_autocorrect_raw_filtered`, `has_explicit_avro_intent`, or explicit learner choices (`candidate_memory` / `input_error_map`); use `saturating_mul` and per-occurrence replacements (never global `.replace()`).
+   - Always add deterministic tie-breakers (e.g. `.then_with(|| a.1.cmp(&b.1))`) before truncating sorted `HashSet` results.
+3. **Portable Tests**:
+   - Never hardcode absolute developer paths in tests; resolve workspace fixtures via `env!("CARGO_MANIFEST_DIR")` or environment variables.
