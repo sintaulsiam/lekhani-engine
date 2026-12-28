@@ -463,6 +463,9 @@ pub fn extract_candidate_features(
             }
         } else if cand.source == CandidateSource::LpsLattice {
             f.source_weight = 1.0;
+            if cand.text == ctx.phonetic && is_in_dict {
+                f.avro_native_anchor = 1.0;
+            }
             if dist == 0 {
                 f.phonetic_similarity = 1.0;
             } else {
