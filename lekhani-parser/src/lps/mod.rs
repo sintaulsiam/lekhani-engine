@@ -40,11 +40,12 @@ impl LpsEngine {
         let stage0 = tokenize_stage0(input);
         let mut all_paths = expand_stage1(&stage0.primary_tokens);
 
-        // Include alternative segmentations if available
+        // Include alternative segmentations with higher split cost so natural aspirates
+        // (kh, gh, jh, ph, bh, th, dh) are not accidentally outranked by C+h splits on unseen words.
         for alt_tokens in &stage0.alternative_segmentations {
             let alt_paths = expand_stage1(alt_tokens);
             for mut ap in alt_paths {
-                ap.rule_cost += 1; // delta_split cost
+                ap.rule_cost += 3; // delta_split cost
                 all_paths.push(ap);
             }
         }
