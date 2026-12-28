@@ -319,6 +319,31 @@ impl PhoneticSuggestion {
             return hit;
         }
 
+        // In LPS mode, explicit escapes (\e, \u{...}, \w, \z), hard joins (+), and splits (-)
+        // represent unambiguous user intent and must not be mangled by split_word_punct or AI/fuzzy overrides.
+        if self.config.phonetic_grammar == PhoneticGrammar::Lps
+            && (term.contains('\\') || term.contains('+') || term.contains('-'))
+            && !term.contains("://")
+            && !term.starts_with("www.")
+            && !term.contains('@')
+        {
+            let (lps_cands, _) = lekhani_parser::lps::LpsEngine::new().parse(term);
+            if !lps_cands.is_empty() {
+                self.last_lps_chips = lps_cands[0].chips.clone();
+                let mut seen_out = hashbrown::HashSet::new();
+                let out: Vec<String> = lps_cands
+                    .into_iter()
+                    .map(|c| c.text)
+                    .filter(|t| !t.is_empty() && seen_out.insert(t.clone()))
+                    .take(10)
+                    .collect();
+                if !out.is_empty() {
+                    self.last_computed_candidates = out.clone();
+                    return (out, 0);
+                }
+            }
+        }
+
         let (pre, mut middle_raw, mut post) = split_word_punct(term);
         // In LPS, trailing apostrophes (t'', s', n', r') and '+' (k+, jhot'+) are phonetic operators, not punctuation.
         if self.config.phonetic_grammar == PhoneticGrammar::Lps

@@ -455,6 +455,13 @@ impl PhoneticSuggestion {
             return String::new();
         }
 
+        if self.config.phonetic_grammar == PhoneticGrammar::Lps {
+            let (cands, _) = lekhani_parser::lps::LpsEngine::new().parse(text);
+            if let Some(first) = cands.first() {
+                return first.text.clone();
+            }
+        }
+
         if text.contains('-') && text.len() >= 3 && text.split('-').all(|p| p.len() <= 2) {
             let parts: Vec<String> = text
                 .split('-')
@@ -475,13 +482,6 @@ impl PhoneticSuggestion {
                 })
                 .collect();
             return parts.join("-");
-        }
-
-        if self.config.phonetic_grammar == PhoneticGrammar::Lps {
-            let (cands, _) = lekhani_parser::lps::LpsEngine::new().parse(text);
-            if let Some(first) = cands.first() {
-                return first.text.clone();
-            }
         }
 
         if let Some(ref parser) = self.phonetic_parser {
