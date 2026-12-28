@@ -252,6 +252,79 @@ pub fn apply_contextual_homophone_rules_with_right(
     } else if lower == "ase" && has_ctx(&["খবর", "সমস্যা", "টাকা", "কাজ", "সময়", "কথা"])
     {
         Some("আছে")
+    } else if matches!(lower.as_str(), "lokkho" | "lokhyo" | "lokkhyo")
+        && (has_ctx(&[
+            "এক",
+            "দুই",
+            "তিন",
+            "চার",
+            "পাঁচ",
+            "ছয়",
+            "সাত",
+            "আট",
+            "নয়",
+            "দশ",
+            "বিশ",
+            "পঞ্চাশ",
+            "কয়েক",
+            "কত",
+            "মোট",
+            "প্রায়",
+        ]) || has_right(&["টাকা", "মানুষ", "লোক", "জন", "পরিবার", "শিশু", "ভোট", "হাজার"]))
+    {
+        Some("লক্ষ")
+    } else if matches!(lower.as_str(), "lokkho" | "lokhyo" | "lokkhyo")
+        && (has_ctx(&[
+            "আমার",
+            "আমাদের",
+            "তোমার",
+            "তোমাদের",
+            "তার",
+            "তাদের",
+            "জীবনের",
+            "মূল",
+            "প্রধান",
+            "একমাত্র",
+            "আসল",
+            "ভবিষ্যৎ",
+            "বড়",
+            "উচ্চ",
+            "নিজের",
+        ]) || has_right(&["অর্জন", "পূরণ", "নির্ধারণ", "স্থির", "ভ্রষ্ট", "মাত্রা", "করে"]))
+    {
+        Some("লক্ষ্য")
+    } else if lower == "kul"
+        && (has_ctx(&["নদীর", "সাগরের", "সমুদ্রের", "পুকুরের", "নদী", "ওপারে", "তীর"])
+            || has_right(&["কিনারা", "ভেঙে"]))
+    {
+        Some("কূল")
+    } else if lower == "din"
+        && (has_ctx(&["অসহায়", "গরিব", "দরিদ্র", "দুঃখী", "ধর্ম"])
+            || has_right(&["দরিদ্র", "হীন", "দুনিয়া", "ইসলাম"]))
+    {
+        Some("দীন")
+    } else if lower == "ak"
+        && has_right(&[
+            "লক্ষ",
+            "হাজার",
+            "শত",
+            "কোটি",
+            "দিন",
+            "মাস",
+            "বছর",
+            "জন",
+            "টা",
+            "টি",
+            "কাপ",
+            "গ্লাস",
+            "মিনিট",
+            "ঘণ্টা",
+            "সপ্তাহ",
+            "বার",
+            "সাথে",
+        ])
+    {
+        Some("এক")
     } else if lower == "kon"
         && (has_ctx(&["ত্রিভুজ", "ত্রিভুজের", "সমকোণ", "সূক্ষ্ম", "স্থূল", "বৃত্তের", "রেখার"])
             || has_right(&["ডিগ্রি", "তৈরি", "মাপ"]))
@@ -471,5 +544,71 @@ mod tests {
             &mut cands_bish2,
         );
         assert_eq!(cands_bish2[0], "বিষ");
+
+        // ak lokkho -> এক লক্ষ, amar lokkho -> আমার লক্ষ্য
+        let mut cands_lokkho_num = vec!["লক্ষ্য".to_string(), "লক্ষ".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "lokkho",
+            &["এক"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut cands_lokkho_num,
+        );
+        assert_eq!(cands_lokkho_num[0], "লক্ষ");
+
+        let mut cands_lokkho_aim = vec!["লক্ষ".to_string(), "লক্ষ্য".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "lokkho",
+            &["আমার"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut cands_lokkho_aim,
+        );
+        assert_eq!(cands_lokkho_aim[0], "লক্ষ্য");
+
+        let mut cands_ak = vec!["আক".to_string(), "এক".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "ak",
+            &[],
+            Some("লক্ষ"),
+            "",
+            "",
+            false,
+            false,
+            &mut cands_ak,
+        );
+        assert_eq!(cands_ak[0], "এক");
+
+        let mut cands_kul = vec!["কুল".to_string(), "কূল".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "kul",
+            &["নদীর"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut cands_kul,
+        );
+        assert_eq!(cands_kul[0], "কূল");
+
+        let mut cands_din = vec!["দিন".to_string(), "দীন".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "din",
+            &["গরিব"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut cands_din,
+        );
+        assert_eq!(cands_din[0], "দীন");
     }
 }
