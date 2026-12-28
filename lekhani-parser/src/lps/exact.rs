@@ -89,7 +89,31 @@ pub fn exact(text: &str) -> String {
             continue;
         }
 
-        // 5. Consonants
+        // 5. Consonants (handle NFC decomposed nukta pairs: ড+়, ঢ+়, য+়)
+        if next_ch == Some('\u{09BC}') {
+            let nukta_latin = match ch {
+                'ড' => Some("r'"),
+                'ঢ' => Some("rh"),
+                'য' => Some("y'"),
+                _ => None,
+            };
+            if let Some(nl) = nukta_latin {
+                out.push_str(nl);
+                let after = chars.get(i + 2).copied();
+                if let Some(nxt) = after {
+                    if nxt == '্' {
+                        out.push('+');
+                        i += 3;
+                        continue;
+                    } else if is_consonant(nxt) || is_independent_vowel(nxt) {
+                        out.push('-');
+                    }
+                }
+                i += 2;
+                continue;
+            }
+        }
+
         let consonant_latin = match ch {
             'ক' => Some("k"),
             'খ' => Some("kh"),
@@ -180,4 +204,25 @@ fn is_consonant(ch: char) -> bool {
 
 fn is_independent_vowel(ch: char) -> bool {
     matches!(ch, 'অ'..='ঔ')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exact;
+
+    #[test]
+    fn exact_handles_nfc_decomposed_nukta_pairs() {
+        // Unicode NFC forms: ড+়, ঢ+়, য+়
+        assert_eq!(exact("\u{09A1}\u{09BC}"), "r'");
+        assert_eq!(exact("\u{09A2}\u{09BC}"), "rh");
+        assert_eq!(exact("\u{09AF}\u{09BC}"), "y'");
+        // Inside words without falling back to \u{09BC}
+        assert_eq!(exact("বা\u{09A1}\u{09BC}ি"), "bar'i");
+        assert_eq!(exact("দৃ\u{09A2}\u{09BC}"), "dri'rh");
+        assert_eq!(exact("মা\u{09AF}\u{09BC}া"), "may'a");
+        // Precomposed compatibility forms match identically
+        assert_eq!(exact("\u{09DC}"), "r'");
+        assert_eq!(exact("\u{09DD}"), "rh");
+        assert_eq!(exact("\u{09DF}"), "y'");
+    }
 }
