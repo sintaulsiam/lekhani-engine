@@ -29,6 +29,14 @@ pub fn exact(text: &str) -> String {
         // 2. Marks and Modifiers
         if ch == 'ঁ' {
             out.push('^');
+            // If chandrabindu sits directly on a bare consonant before another consonant or vowel
+            // (e.g. সঁপ, চঁওকি, পঁইছন), emit '-' so stage2 flushes ঁ immediately instead of merging/deferring.
+            let prev_is_cons = i > 0 && is_consonant(chars[i - 1]);
+            if prev_is_cons
+                && next_ch.is_some_and(|nxt| is_consonant(nxt) || is_independent_vowel(nxt))
+            {
+                out.push('-');
+            }
             i += 1;
             continue;
         }
