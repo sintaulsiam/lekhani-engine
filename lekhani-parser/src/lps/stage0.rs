@@ -344,6 +344,11 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
         }
     }
 
+    // Avoid returning empty candidates when the user has typed only a single '-'
+    if tokens.is_empty() && pending_split {
+        tokens.push(Stage0Token::new(TokenKind::Literal("-".to_string())));
+    }
+
     // Alternative segmentations (e.g. "sh" -> "s" + "h", "ng" -> "n" + "g")
     let alternative_segmentations = generate_alternative_segmentations(&tokens);
 

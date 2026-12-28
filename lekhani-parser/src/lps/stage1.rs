@@ -715,10 +715,16 @@ fn resolve_phonetic_token(
             }
         }
         "y" => {
-            // y after vowel or INH defaults to য় (e.g. hoy -> হয়). Word-initially defaults to য. After consonant defaults to য-ফলা.
+            // y after vowel or INH defaults to য় (e.g. hoy -> হয়). Word-initially defaults to য.
+            // After explicit ZWJ+HAL (\w+, e.g. r\w+yaab -> র‍্যাব), emit bare য (HAL is already present).
+            // After consonant defaults to য-ফলা.
+            let is_after_zwj_hal = matches!(
+                current_path.units.as_slice(),
+                [.., PronunciationUnit::ZWJ, PronunciationUnit::HAL]
+            );
             if lock_count == 1 {
                 ("য়", "য", &["য়", "য"][..])
-            } else if is_first {
+            } else if is_first || is_after_zwj_hal {
                 ("য", "য", &["য", "য়"][..])
             } else if is_prev_consonant {
                 ("্য", "য", &["্য", "য়", "য"][..])

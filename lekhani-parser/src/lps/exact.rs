@@ -85,6 +85,10 @@ pub fn exact(text: &str) -> String {
         };
         if let Some(iv) = ind_vowel_latin {
             out.push_str(iv);
+            // Prevent adjacent independent vowels from merging into digraphs (e.g. আ+এ -> a-e, not ae/অ্যা)
+            if next_ch.is_some_and(is_independent_vowel) {
+                out.push('-');
+            }
             i += 1;
             continue;
         }
@@ -224,5 +228,22 @@ mod tests {
         assert_eq!(exact("\u{09DC}"), "r'");
         assert_eq!(exact("\u{09DD}"), "rh");
         assert_eq!(exact("\u{09DF}"), "y'");
+    }
+
+    #[test]
+    fn exact_splits_adjacent_independent_vowels() {
+        assert_eq!(exact("আএ"), "a-e");
+        assert_eq!(exact("অই"), "o'-i");
+        assert_eq!(exact("অউ"), "o'-u");
+        assert_eq!(exact("আই"), "a-i");
+    }
+
+    #[test]
+    fn lps_zwj_hal_y_and_single_hyphen() {
+        let engine = super::super::LpsEngine::new();
+        let (cands, _) = engine.parse("r\\w+yaab");
+        assert_eq!(cands[0].text, "র\u{200D}্যাব");
+        let (dash, _) = engine.parse("-");
+        assert_eq!(dash[0].text, "-");
     }
 }
