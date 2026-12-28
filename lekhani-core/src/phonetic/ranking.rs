@@ -463,7 +463,10 @@ pub fn extract_candidate_features(
             }
         } else if cand.source == CandidateSource::LpsLattice {
             f.source_weight = 1.0;
-            if cand.text == ctx.phonetic && is_in_dict {
+            // Anchor exact dict-valid LPS words only when there is no prior sentence context,
+            // so standalone words (aep -> অ্যাপ) stay protected while contextual bigrams
+            // (মাথা ঘোরা, জামা পরছে, ভাত রাঁধা) can win cleanly.
+            if cand.text == ctx.phonetic && is_in_dict && ctx.context_lm_score.is_none() {
                 f.avro_native_anchor = 1.0;
             }
             if dist == 0 {
