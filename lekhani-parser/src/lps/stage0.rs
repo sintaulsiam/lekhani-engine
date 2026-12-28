@@ -319,6 +319,10 @@ pub fn tokenize_stage0(input: &str) -> Stage0Result {
         // Check multi-letter tokens
         for &ml in MULTI_LETTER_TOKENS {
             if rem_lower.starts_with(ml) {
+                // Keep r + ii / r + ee distinct from ri + i / ri + e so "rii" -> রী (e.g. পরীক্ষা)
+                if ml == "ri" && (rem_lower.starts_with("rii") || rem_lower.starts_with("ree")) {
+                    continue;
+                }
                 let mut tok = Stage0Token::new(TokenKind::Phonetic(ml.to_string()));
                 if pending_split {
                     tok.has_split_before = true;

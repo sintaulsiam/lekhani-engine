@@ -246,4 +246,15 @@ mod tests {
         let (dash, _) = engine.parse("-");
         assert_eq!(dash[0].text, "-");
     }
+
+    #[test]
+    fn exact_round_trips_rii_and_split_ri() {
+        let engine = super::super::LpsEngine::new();
+        let ex = exact("পরীক্ষা");
+        assert_eq!(ex, "p-riik+s'a");
+        let (cands, _) = engine.parse(&ex);
+        assert_eq!(cands[0].text, "পরীক্ষা");
+        let (cands2, _) = engine.parse("p-ri");
+        assert_eq!(cands2[0].text, "পরি");
+    }
 }

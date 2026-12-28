@@ -534,23 +534,27 @@ fn resolve_phonetic_token(
                     0,
                 ));
             } else if has_split_before {
-                // r-i forces the split (র + ি)
-                branches.push((
-                    vec![
-                        PronunciationUnit::Consonant {
-                            primary: "র".to_string(),
-                            variants: vec!["র".to_string(), "ড়".to_string()],
-                            active: "র".to_string(),
-                            is_cluster_head: false,
-                        },
-                        PronunciationUnit::Vowel {
-                            independent: "ই",
-                            dependent: "ি",
-                            active_independent: false,
-                        },
-                    ],
-                    0,
-                ));
+                // r-i forces the split (র + ি), and emits SPLIT if preceded by a consonant (e.g. p-ri -> পরি, not প্রি)
+                let mut units = Vec::with_capacity(3);
+                if current_path
+                    .units
+                    .last()
+                    .is_some_and(|u| matches!(u, PronunciationUnit::Consonant { .. }))
+                {
+                    units.push(PronunciationUnit::SPLIT);
+                }
+                units.push(PronunciationUnit::Consonant {
+                    primary: "র".to_string(),
+                    variants: vec!["র".to_string(), "ড়".to_string()],
+                    active: "র".to_string(),
+                    is_cluster_head: false,
+                });
+                units.push(PronunciationUnit::Vowel {
+                    independent: "ই",
+                    dependent: "ি",
+                    active_independent: false,
+                });
+                branches.push((units, 0));
             } else {
                 // ri after a vowel (e.g. kari, nari) defaults to র+ি (রি) over ঋ.
                 let (ri_vowel_cost, ri_cons_cost) = if !is_first && precedes_independent {
