@@ -527,6 +527,76 @@ impl PhoneticSuggestion {
 
         // 3a-3. Lexicon-Constrained Neural Transducer (Seq2Seq)
         let primary_in_dict = self.database.is_exact_dictionary_word(&phonetic);
+        // 3a-2.8. O(N) Damerau-Levenshtein adjacent-transposition & dropped-char override recovery
+        // (e.g. "bhlao" -> "bhalo" -> "ভালো", "krote" -> "korte" -> "করতে", "jnte" -> "jante" -> "জানতে").
+        // Strictly gated on OOV primary without an existing override so valid typing pays zero cost.
+        if !self.config.strict_avro_mode
+            && !is_code
+            && !skip_heavy_recovery
+            && !primary_in_dict
+            && middle.is_ascii()
+            && middle.len() >= 4
+            && middle.len() <= 14
+            && self.database.lookup_override(middle).is_none()
+        {
+            let lower_bytes = middle.to_ascii_lowercase().into_bytes();
+            let mut best_typo: Option<(String, f32, u32)> = None;
+            let consider_probe = |probe: &str, best: &mut Option<(String, f32, u32)>| {
+                if let Some(ov) = self.database.lookup_override(probe) {
+                    if let Some((word, conf)) = ov.first() {
+                        if conf >= 0.85 {
+                            let freq = self.database.get_frequency(word);
+                            let better = best
+                                .as_ref()
+                                .is_none_or(|(_, bc, bf)| (conf, freq) > (*bc, *bf));
+                            if better {
+                                *best = Some((word.to_string(), conf, freq));
+                            }
+                        }
+                    }
+                }
+            };
+
+            let mut swap_buf = lower_bytes.clone();
+            for i in 0..swap_buf.len().saturating_sub(1) {
+                if swap_buf[i] == swap_buf[i + 1] {
+                    continue;
+                }
+                swap_buf.swap(i, i + 1);
+                if let Ok(s) = std::str::from_utf8(&swap_buf) {
+                    consider_probe(s, &mut best_typo);
+                }
+                swap_buf.swap(i, i + 1);
+            }
+
+            if best_typo.is_none() {
+                let mut ins_buf = String::with_capacity(lower_bytes.len() + 1);
+                for &ins_ch in b"ahy" {
+                    for pos in 1..lower_bytes.len() {
+                        ins_buf.clear();
+                        if let (Ok(left), Ok(right)) = (
+                            std::str::from_utf8(&lower_bytes[..pos]),
+                            std::str::from_utf8(&lower_bytes[pos..]),
+                        ) {
+                            ins_buf.push_str(left);
+                            ins_buf.push(ins_ch as char);
+                            ins_buf.push_str(right);
+                            consider_probe(&ins_buf, &mut best_typo);
+                        }
+                    }
+                }
+            }
+
+            if let Some((recovered, _, _)) = best_typo {
+                add_cand(
+                    recovered,
+                    CandidateSource::PhoneticOverride,
+                    11500,
+                    &mut raw_candidates,
+                    &mut seen,
+                );
+            }
+        }
         let is_vowelless_shorthand =
             !middle.contains(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U', 'y', 'Y']);
         let allow_s2s = self.config.enable_banglish_shorthand || !is_vowelless_shorthand;
