@@ -168,7 +168,8 @@ pub fn exact(text: &str) -> String {
                     out.push('+');
                     i += 2; // consume consonant and hasanta
                     continue;
-                } else if is_consonant(next) || is_independent_vowel(next) {
+                } else if next == 'ঃ' || is_consonant(next) || is_independent_vowel(next) {
+                    // Split before visarga (ঃ -> h') so t + ঃ emits t-h', not th' (ঠ)
                     out.push('-');
                 }
             } else {

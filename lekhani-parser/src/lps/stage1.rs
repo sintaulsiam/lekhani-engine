@@ -524,6 +524,7 @@ fn resolve_phonetic_token(
             return branches;
         }
         "ri" => {
+            let is_after_hal = matches!(current_path.units.last(), Some(PronunciationUnit::HAL));
             if lock_count == 1 {
                 branches.push((
                     vec![PronunciationUnit::Vowel {
@@ -533,13 +534,15 @@ fn resolve_phonetic_token(
                     }],
                     0,
                 ));
-            } else if has_split_before {
-                // r-i forces the split (র + ি), and emits SPLIT if preceded by a consonant (e.g. p-ri -> পরি, not প্রি)
+            } else if has_split_before || is_after_hal {
+                // r-i forces the split (র + ি), and emits SPLIT if preceded by a consonant (e.g. p-ri -> পরি, not প্রি).
+                // After HAL (+, e.g. d+ri -> দ্রি), emit র + ি instead of ৃ (e.g. কেন্দ্রিক, ক্রিয়া).
                 let mut units = Vec::with_capacity(3);
-                if current_path
-                    .units
-                    .last()
-                    .is_some_and(|u| matches!(u, PronunciationUnit::Consonant { .. }))
+                if has_split_before
+                    && current_path
+                        .units
+                        .last()
+                        .is_some_and(|u| matches!(u, PronunciationUnit::Consonant { .. }))
                 {
                     units.push(PronunciationUnit::SPLIT);
                 }
@@ -606,9 +609,10 @@ fn resolve_phonetic_token(
         "g" => ("গ", "গ", &["গ"][..]),
         "gh" => ("ঘ", "ঘ", &["ঘ"][..]),
         "c" | "ch" => {
-            let after_c = _prev_tok.is_some_and(
-                |pt| matches!(&pt.kind, TokenKind::Phonetic(p) if matches!(p.as_str(), "c" | "ch")),
-            );
+            let after_c = _prev_tok.is_some_and(|pt| {
+                !pt.has_join
+                    && matches!(&pt.kind, TokenKind::Phonetic(p) if matches!(p.as_str(), "c" | "ch"))
+            });
             if after_c && lock_count == 0 {
                 ("ছ", "ছ", &["ছ", "চ"][..])
             } else {
