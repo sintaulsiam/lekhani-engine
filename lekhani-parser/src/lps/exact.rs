@@ -257,4 +257,15 @@ mod tests {
         let (cands2, _) = engine.parse("p-ri");
         assert_eq!(cands2[0].text, "পরি");
     }
+
+    #[test]
+    fn lps_kkh_maps_to_ksha() {
+        let engine = super::super::LpsEngine::new();
+        let (cands, _) = engine.parse("odhyokkho");
+        assert_eq!(cands[0].text, "অধ্যক্ষ");
+        let (cands2, _) = engine.parse("shikkha");
+        assert_eq!(cands2[0].text, "শিক্ষা");
+        let (cands3, _) = engine.parse("lokkho");
+        assert_eq!(cands3[0].text, "লক্ষ");
+    }
 }

@@ -89,7 +89,7 @@ impl Stage0Token {
 
 /// Known multi-letter tokens sorted strictly longest-match first.
 pub const MULTI_LETTER_TOKENS: &[&str] = &[
-    "chh", "ksh", // 3 letters
+    "chh", "ksh", "kkh", // 3 letters
     "kh", "gh", "ng", "ch", "jh", "ny", "th", "dh", "ph", "bh", "vh", "sh", "rh", "ri", "oi", "ou",
     "ai", "ae", "aa", "ee", "ii", "uu", "oo", "gg", // 2 letters
 ];
@@ -395,6 +395,7 @@ fn generate_alternative_segmentations(tokens: &[Stage0Token]) -> Vec<Vec<Stage0T
                 "sh" => Some(("s", "h")),
                 "ng" => Some(("n", "g")),
                 "ksh" => Some(("k", "sh")),
+                "kkh" => Some(("k", "kh")),
                 "ch" => Some(("c", "h")),
                 "th" => Some(("t", "h")),
                 "dh" => Some(("d", "h")),
