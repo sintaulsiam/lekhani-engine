@@ -559,12 +559,8 @@ fn resolve_phonetic_token(
                 });
                 branches.push((units, 0));
             } else {
-                // ri after a vowel (e.g. kari, nari) defaults to র+ি (রি) over ঋ.
-                let (ri_vowel_cost, ri_cons_cost) = if !is_first && precedes_independent {
-                    (2, 0)
-                } else {
-                    (0, 1)
-                };
+                // Unlocked "ri" defaults to র+ি (রি); locked "ri'" selects ঋ/ৃ.
+                let (ri_vowel_cost, ri_cons_cost) = (1, 0);
                 branches.push((
                     vec![PronunciationUnit::Vowel {
                         independent: "ঋ",
@@ -609,10 +605,11 @@ fn resolve_phonetic_token(
         "g" => ("গ", "গ", &["গ"][..]),
         "gh" => ("ঘ", "ঘ", &["ঘ"][..]),
         "c" | "ch" => {
-            let after_c = _prev_tok.is_some_and(|pt| {
-                !pt.has_join
-                    && matches!(&pt.kind, TokenKind::Phonetic(p) if matches!(p.as_str(), "c" | "ch"))
-            });
+            let after_c = !has_split_before
+                && _prev_tok.is_some_and(|pt| {
+                    !pt.has_join
+                        && matches!(&pt.kind, TokenKind::Phonetic(p) if matches!(p.as_str(), "c" | "ch"))
+                });
             if after_c && lock_count == 0 {
                 ("ছ", "ছ", &["ছ", "চ"][..])
             } else {

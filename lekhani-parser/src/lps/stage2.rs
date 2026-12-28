@@ -251,6 +251,8 @@ pub fn realize_path(path: &Stage1Path) -> LpsCandidate {
                             && next_c != "\u{09DC}"
                             && next_c != "\u{09DD}"
                             && next_c != "্য"
+                            && next_c != "ং"
+                            && next_c != "ঃ"
                         {
                             // Render reph: র + ্ + C (preserve pending_chandra for the syllable nucleus)
                             out.push('র');

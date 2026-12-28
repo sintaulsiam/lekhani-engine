@@ -39,11 +39,17 @@ pub fn exact(text: &str) -> String {
         }
         if ch == 'ঃ' {
             out.push_str("h'");
+            if next_ch.is_some_and(is_independent_vowel) {
+                out.push('-');
+            }
             i += 1;
             continue;
         }
         if ch == 'ৎ' {
             out.push_str("t''");
+            if next_ch.is_some_and(|nxt| nxt == 'র' || nxt == 'ঋ') {
+                out.push('-');
+            }
             i += 1;
             continue;
         }
@@ -64,6 +70,9 @@ pub fn exact(text: &str) -> String {
         };
         if let Some(kl) = kar_latin {
             out.push_str(kl);
+            if next_ch.is_some_and(is_independent_vowel) {
+                out.push('-');
+            }
             i += 1;
             continue;
         }
