@@ -334,6 +334,7 @@ pub struct PhoneticDatabase {
     pub autocorrect: Arc<HashMap<String, String>>,
     pub shorthand: Arc<HashMap<String, String>>,
     pub overrides: ZeroCopyOverrides,
+    pub spellfix: super::spellfix::ZeroCopySpellfix,
     pub user_autocorrect: Arc<RwLock<HashMap<String, String>>>,
     emojis: Arc<EmojiMap>,
     snippets: Arc<SnippetManager>,
@@ -1188,6 +1189,7 @@ impl PhoneticDatabase {
             autocorrect: get_static_autocorrect(),
             shorthand: get_static_shorthand(),
             overrides: get_static_overrides(),
+            spellfix: super::spellfix::ZeroCopySpellfix::empty(),
             user_autocorrect: Arc::new(RwLock::new(HashMap::new())),
             emojis: Arc::new(EmojiMap::new()),
             snippets: Arc::new(SnippetManager::new()),
@@ -1624,6 +1626,26 @@ impl PhoneticDatabase {
                 if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&content) {
                     Arc::make_mut(&mut self.autocorrect)
                         .extend(map.into_iter().filter(|(k, v)| k != v));
+                }
+            }
+        }
+
+        // Load Bengali spelling suggestion table (both FixedBengali and PhoneticBengali).
+        // Prefers zero-copy `bengali_spellfix.bin` (LKSF v1), falling back to JSON.
+        let sf_bin_path = dir.join("bengali_spellfix.bin");
+        if sf_bin_path.exists() {
+            if let Ok(bytes) = std::fs::read(&sf_bin_path) {
+                if let Ok(sf) = super::spellfix::ZeroCopySpellfix::from_bytes(bytes.into()) {
+                    self.spellfix = sf;
+                }
+            }
+        } else {
+            let sf_json_path = dir.join("bengali_spellfix.json");
+            if sf_json_path.exists() {
+                if let Ok(content) = std::fs::read_to_string(&sf_json_path) {
+                    if let Ok(map) = serde_json::from_str::<HashMap<String, String>>(&content) {
+                        self.spellfix = super::spellfix::ZeroCopySpellfix::from_map(&map);
+                    }
                 }
             }
         }
@@ -2577,6 +2599,12 @@ impl PhoneticDatabase {
     }
 
     /// Get raw autocorrect replacement (user autocorrect -> system autocorrect -> built-in core autocorrect)
+    /// Zero-allocation lookup for a standard Bengali spelling suggestion.
+    #[inline]
+    pub fn lookup_spellfix(&self, word: &str) -> Option<&str> {
+        self.spellfix.get(word)
+    }
+
     pub fn get_autocorrect_raw(&self, term: &str) -> Option<String> {
         self.get_autocorrect_raw_filtered(term, true)
     }

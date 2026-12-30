@@ -16,6 +16,7 @@ pub mod ranking;
 pub mod reduplication;
 pub mod reranker;
 pub mod segmenter;
+pub mod spellfix;
 pub mod suggestion;
 pub mod text_utils;
 
@@ -35,4 +36,5 @@ pub use postprocess::{
 pub use pragyan::{JointUnitLM, PragyanConfig, PragyanEngine, UnitVocab};
 pub use ranking::{extract_candidate_features, CandidateContext, RankFeatures, RankWeights};
 pub use reranker::CandidateReranker;
+pub use spellfix::ZeroCopySpellfix;
 pub use suggestion::{PhoneticGrammar, PhoneticSuggestion, PhoneticSuggestionConfig};

@@ -3200,6 +3200,30 @@ impl PhoneticSuggestion {
             &mut final_candidates,
         );
 
+        // Non-destructive Bengali spelling suggestion boost:
+        // If Slot 0 matches a known wrong spelling, surface its canonical form
+        // right behind it (Slot 1) without overwriting the user's literal input.
+        if !self.database.spellfix.is_empty()
+            && !candidate_memory.contains_key(term)
+            && !candidate_memory.contains_key(middle)
+            && !candidate_memory.contains_key(&phonetic)
+        {
+            if let Some(correction) = final_candidates
+                .first()
+                .and_then(|c| self.database.lookup_spellfix(c))
+            {
+                if let Some(existing_idx) = final_candidates.iter().position(|c| c == correction) {
+                    if existing_idx > 1 {
+                        let word = final_candidates.remove(existing_idx);
+                        final_candidates.insert(1, word);
+                    }
+                } else {
+                    let insert_at = 1.min(final_candidates.len());
+                    final_candidates.insert(insert_at, correction.to_string());
+                }
+            }
+        }
+
         self.last_computed_candidates = final_candidates.clone();
 
         // Cache the computed candidates for instant sub-millisecond retrieval (bounded to 128 entries)
