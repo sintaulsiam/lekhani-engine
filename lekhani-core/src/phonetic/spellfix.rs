@@ -171,9 +171,26 @@ impl ZeroCopySpellfix {
         out
     }
 
-    /// O(log N) zero-allocation lookup for a Bengali spelling correction.
+    /// O(log N) lookup for a Bengali spelling correction.
+    /// Zero-allocation on the fast path; falls back to atomic nukta folding
+    /// when the input contains decomposed `ড+়` / `ঢ+়` / `য+়`.
     #[inline]
     pub fn get(&self, wrong: &str) -> Option<&str> {
+        if let Some(hit) = self.get_exact(wrong) {
+            return Some(hit);
+        }
+        if wrong.contains('\u{09BC}') {
+            let folded = wrong
+                .replace("\u{09A1}\u{09BC}", "\u{09DC}")
+                .replace("\u{09A2}\u{09BC}", "\u{09DD}")
+                .replace("\u{09AF}\u{09BC}", "\u{09DF}");
+            return self.get_exact(&folded);
+        }
+        None
+    }
+
+    #[inline]
+    fn get_exact(&self, wrong: &str) -> Option<&str> {
         let bytes = self.bytes.as_deref()?;
         if self.entry_count == 0 || wrong.is_empty() {
             return None;
@@ -233,6 +250,12 @@ mod tests {
         ]);
         let reloaded = ZeroCopySpellfix::from_bytes(encoded.into()).unwrap();
         assert_eq!(reloaded.get("অকারনে"), Some("অকারণে"));
+
+        // Verify decomposed nukta lookup folds to atomic entry
+        let mut nmap = HashMap::new();
+        nmap.insert("উপায়".to_string(), "উপায়".to_string());
+        let nsf = ZeroCopySpellfix::from_map(&nmap);
+        assert_eq!(nsf.get("উপা\u{09AF}\u{09BC}"), Some("উপায়"));
     }
 
     #[test]

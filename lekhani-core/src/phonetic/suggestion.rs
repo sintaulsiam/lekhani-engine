@@ -3189,10 +3189,11 @@ impl PhoneticSuggestion {
         }
         // ──────────────────────────────────────────────────────────────────────
 
-        // Contextual homophone & collocation disambiguation (zero-alloc)
-        super::contextual_rules::apply_contextual_homophone_rules(
+        // Contextual homophone & collocation disambiguation (zero-alloc, bidirectional)
+        super::contextual_rules::apply_contextual_homophone_rules_with_right(
             middle,
             context,
+            right_word,
             pre,
             post,
             self.config.strict_avro_mode,
