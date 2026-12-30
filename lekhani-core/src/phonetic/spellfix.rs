@@ -244,10 +244,8 @@ mod tests {
         assert_eq!(sf.get("অজানা"), None);
 
         // Verify raw binary reload
-        let encoded = ZeroCopySpellfix::encode_sorted_pairs(&[
-            ("অংশগ্রহন", "অংশগ্রহণ"),
-            ("অকারনে", "অকারণে"),
-        ]);
+        let encoded =
+            ZeroCopySpellfix::encode_sorted_pairs(&[("অংশগ্রহন", "অংশগ্রহণ"), ("অকারনে", "অকারণে")]);
         let reloaded = ZeroCopySpellfix::from_bytes(encoded.into()).unwrap();
         assert_eq!(reloaded.get("অকারনে"), Some("অকারণে"));
 

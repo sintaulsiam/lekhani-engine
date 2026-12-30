@@ -195,8 +195,25 @@ pub fn apply_contextual_homophone_rules_with_right(
         }
         // Strip common Bengali inflectional / classifier suffixes (zero-alloc)
         const SUFFIXES: &[&str] = &[
-            "গুলোর", "গুলো", "গুলা", "দেরকে", "দের", "য়ের", "য\u{09bc}ের", "টার", "টির",
-            "টা", "টি", "খানা", "খানি", "ের", "তে", "কে", "য়", "য\u{09bc}", "ে",
+            "গুলোর",
+            "গুলো",
+            "গুলা",
+            "দেরকে",
+            "দের",
+            "য়ের",
+            "য\u{09bc}ের",
+            "টার",
+            "টির",
+            "টা",
+            "টি",
+            "খানা",
+            "খানি",
+            "ের",
+            "তে",
+            "কে",
+            "য়",
+            "য\u{09bc}",
+            "ে",
         ];
         for suf in SUFFIXES {
             if let Some(stem) = base.strip_suffix(suf) {
@@ -304,7 +321,8 @@ pub fn apply_contextual_homophone_rules_with_right(
     {
         let wear_dist = closest_ctx_dist(WEAR_TRIGGERS);
         let read_dist = closest_ctx_dist(READ_TRIGGERS).or_else(|| {
-            if has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"]) {
+            if has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"])
+            {
                 Some(0)
             } else {
                 None
@@ -755,7 +773,13 @@ mod tests {
         );
         assert_eq!(cands_din[0], "দীন");
 
-        type HomophoneCase<'a> = (&'a str, &'a [&'a str], Option<&'a str>, &'a [&'a str], &'a str);
+        type HomophoneCase<'a> = (
+            &'a str,
+            &'a [&'a str],
+            Option<&'a str>,
+            &'a [&'a str],
+            &'a str,
+        );
         let cases: &[HomophoneCase<'_>] = &[
             ("onno", &[], Some("বস্ত্র"), &["অন্য", "অন্ন"], "অন্ন"),
             ("dhoni", &["ভাষার"], None, &["ধনী", "ধ্বনি"], "ধ্বনি"),
