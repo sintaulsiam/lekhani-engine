@@ -184,11 +184,34 @@ pub fn apply_contextual_homophone_rules_with_right(
                 | "নাকি"
         ) || w.ends_with([',', ';', '।', '!', '?'])
     };
+    let matches_trigger = |raw: &str, words: &[&str]| -> bool {
+        if words.contains(&raw) {
+            return true;
+        }
+        // Strip hyphenated tail (e.g. "বই-টা" -> "বই")
+        let base = raw.split('-').next().unwrap_or(raw);
+        if words.contains(&base) {
+            return true;
+        }
+        // Strip common Bengali inflectional / classifier suffixes (zero-alloc)
+        const SUFFIXES: &[&str] = &[
+            "গুলোর", "গুলো", "গুলা", "দেরকে", "দের", "য়ের", "য\u{09bc}ের", "টার", "টির",
+            "টা", "টি", "খানা", "খানি", "ের", "তে", "কে", "য়", "য\u{09bc}", "ে",
+        ];
+        for suf in SUFFIXES {
+            if let Some(stem) = base.strip_suffix(suf) {
+                if !stem.is_empty() && words.contains(&stem) {
+                    return true;
+                }
+            }
+        }
+        false
+    };
     let closest_ctx_dist = |words: &[&str]| -> Option<usize> {
         let mut dist = 0usize;
         for chunk in context.iter().rev() {
             for w in chunk.split_whitespace().rev() {
-                if words.contains(&w) {
+                if matches_trigger(w, words) {
                     return Some(dist);
                 }
                 if is_clause_boundary(w) {
@@ -205,7 +228,7 @@ pub fn apply_contextual_homophone_rules_with_right(
             let trimmed = rw.trim_matches(|c: char| {
                 !c.is_alphanumeric() && !('\u{0980}'..='\u{09FF}').contains(&c)
             });
-            words.contains(&trimmed)
+            matches_trigger(trimmed, words)
         })
     };
 
@@ -277,14 +300,11 @@ pub fn apply_contextual_homophone_rules_with_right(
     } else if matches!(lower.as_str(), "pori" | "pore" | "poro" | "pora" | "porbo")
         && (has_ctx(WEAR_TRIGGERS)
             || has_ctx(READ_TRIGGERS)
-            || (lower == "pora"
-                && has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"])))
+            || has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"]))
     {
         let wear_dist = closest_ctx_dist(WEAR_TRIGGERS);
         let read_dist = closest_ctx_dist(READ_TRIGGERS).or_else(|| {
-            if lower == "pora"
-                && has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"])
-            {
+            if has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"]) {
                 Some(0)
             } else {
                 None
@@ -813,5 +833,58 @@ mod tests {
             &mut c4,
         );
         assert_eq!(c4[0], "পরা");
+
+        // Hyphenated and inflected triggers + right_word for pori
+        let mut c5 = vec!["পরি".to_string(), "পড়ি".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pori",
+            &["শার্ট", "কিনেছি", "এখন", "বই-টা"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut c5,
+        );
+        assert_eq!(c5[0], "পড়ি");
+
+        let mut c6 = vec!["পড়া".to_string(), "পরা".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pora",
+            &["নতুন", "শার্টের"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut c6,
+        );
+        assert_eq!(c6[0], "পরা");
+
+        let mut c7 = vec!["পরা".to_string(), "পড়া".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pora",
+            &["আমার", "বইয়ের"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut c7,
+        );
+        assert_eq!(c7[0], "পড়া");
+
+        let mut c8 = vec!["পরি".to_string(), "পড়ি".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pori",
+            &["শার্ট", "কিনেছি,"],
+            Some("বই"),
+            "",
+            "",
+            false,
+            false,
+            &mut c8,
+        );
+        assert_eq!(c8[0], "পড়ি");
     }
 }
