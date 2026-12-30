@@ -48,8 +48,16 @@ impl TrainedLanguageModelData {
 
     /// Merge another trained model into this one, preserving unique N-grams
     pub fn merge(&mut self, other: &Self) {
+        self.merge_with_backoff(other, 0.0);
+    }
+
+    /// Merge another trained model into this one, applying a positive `backoff`
+    /// penalty (subtracted from log-probabilities) to newly added entries so
+    /// external corpora fill gaps without overriding calibrated baseline ranks.
+    pub fn merge_with_backoff(&mut self, other: &Self, backoff: f32) {
+        let penalty = backoff.max(0.0);
         for (w, p) in &other.unigrams {
-            self.unigrams.entry(w.clone()).or_insert(*p);
+            self.unigrams.entry(w.clone()).or_insert(*p - penalty);
         }
 
         let mut existing_bi: hashbrown::HashSet<(&str, &str)> = self
@@ -60,7 +68,7 @@ impl TrainedLanguageModelData {
         let mut new_bi = Vec::new();
         for (w1, w2, p) in &other.bigrams {
             if existing_bi.insert((w1.as_str(), w2.as_str())) {
-                new_bi.push((w1.clone(), w2.clone(), *p));
+                new_bi.push((w1.clone(), w2.clone(), *p - penalty));
             }
         }
         drop(existing_bi);
@@ -74,7 +82,7 @@ impl TrainedLanguageModelData {
         let mut new_tri = Vec::new();
         for (w1, w2, w3, p) in &other.trigrams {
             if existing_tri.insert((w1.as_str(), w2.as_str(), w3.as_str())) {
-                new_tri.push((w1.clone(), w2.clone(), w3.clone(), *p));
+                new_tri.push((w1.clone(), w2.clone(), w3.clone(), *p - penalty));
             }
         }
         drop(existing_tri);
@@ -88,7 +96,7 @@ impl TrainedLanguageModelData {
         let mut new_four = Vec::new();
         for (w1, w2, w3, w4, p) in &other.fourgrams {
             if existing_four.insert((w1.as_str(), w2.as_str(), w3.as_str(), w4.as_str())) {
-                new_four.push((w1.clone(), w2.clone(), w3.clone(), w4.clone(), *p));
+                new_four.push((w1.clone(), w2.clone(), w3.clone(), w4.clone(), *p - penalty));
             }
         }
         drop(existing_four);

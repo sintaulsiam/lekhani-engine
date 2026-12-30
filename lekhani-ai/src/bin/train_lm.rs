@@ -10,13 +10,15 @@ use std::path::PathBuf;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 3 {
-        eprintln!("Usage: train_lm --output <path> --corpus <path1> [--corpus <path2>...] [--merge-baseline <path>] [--format <llm2|llm3>]");
+        eprintln!("Usage: train_lm --output <path> --corpus <path1> [--corpus <path2>...] [--merge-baseline <path>] [--prefer-baseline] [--backoff-penalty <f32>] [--format <llm2|llm3>]");
         std::process::exit(1);
     }
 
     let mut output_path: Option<PathBuf> = None;
     let mut corpus_paths: Vec<PathBuf> = Vec::new();
     let mut baseline_path: Option<PathBuf> = None;
+    let mut prefer_baseline = false;
+    let mut backoff_penalty = 0.0f32;
     let mut format = "llm3".to_string();
 
     let mut i = 1;
@@ -33,6 +35,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--merge-baseline" => {
                 i += 1;
                 baseline_path = Some(PathBuf::from(&args[i]));
+            }
+            "--prefer-baseline" => {
+                prefer_baseline = true;
+            }
+            "--backoff-penalty" => {
+                i += 1;
+                backoff_penalty = args[i].parse::<f32>()?;
             }
             "--format" => {
                 i += 1;
@@ -77,14 +86,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(ref base) = baseline_path {
         println!("[*] Merging with baseline model from {}...", base.display());
         let baseline_bytes = std::fs::read(base)?;
-        let baseline = TrainedLanguageModelData::from_binary(&baseline_bytes)?;
+        let mut baseline = TrainedLanguageModelData::from_binary(&baseline_bytes)?;
         println!(
             "[*] Baseline: {} unigrams, {} bigrams, {} trigrams",
             baseline.unigram_count(),
             baseline.bigram_count(),
             baseline.trigram_count(),
         );
-        trained.merge(&baseline);
+        if prefer_baseline {
+            println!(
+                "[*] Merge mode: prefer-baseline (existing probabilities preserved, backoff={backoff_penalty:.2})"
+            );
+            baseline.merge_with_backoff(&trained, backoff_penalty);
+            trained = baseline;
+        } else {
+            trained.merge_with_backoff(&baseline, backoff_penalty);
+        }
         println!(
             "[*] Merged model: {} unigrams, {} bigrams, {} trigrams, {} fourgrams",
             trained.unigram_count(),
