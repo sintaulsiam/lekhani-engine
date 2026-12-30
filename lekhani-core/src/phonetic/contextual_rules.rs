@@ -166,11 +166,40 @@ pub fn apply_contextual_homophone_rules_with_right(
         return;
     }
 
-    let has_ctx = |words: &[&str]| -> bool {
-        context
-            .iter()
-            .any(|c| c.split_whitespace().any(|w| words.contains(&w)))
+    let is_clause_boundary = |w: &str| -> bool {
+        matches!(
+            w,
+            "," | ";"
+                | "।"
+                | "!"
+                | "?"
+                | ":"
+                | "—"
+                | "–"
+                | "কিন্তু"
+                | "তবে"
+                | "যদি"
+                | "অথবা"
+                | "কিংবা"
+                | "নাকি"
+        ) || w.ends_with([',', ';', '।', '!', '?'])
     };
+    let closest_ctx_dist = |words: &[&str]| -> Option<usize> {
+        let mut dist = 0usize;
+        for chunk in context.iter().rev() {
+            for w in chunk.split_whitespace().rev() {
+                if words.contains(&w) {
+                    return Some(dist);
+                }
+                if is_clause_boundary(w) {
+                    return None;
+                }
+                dist += 1;
+            }
+        }
+        None
+    };
+    let has_ctx = |words: &[&str]| -> bool { closest_ctx_dist(words).is_some() };
     let has_right = |words: &[&str]| -> bool {
         right_word.is_some_and(|rw| {
             let trimmed = rw.trim_matches(|c: char| {
@@ -179,6 +208,41 @@ pub fn apply_contextual_homophone_rules_with_right(
             words.contains(&trimmed)
         })
     };
+
+    const WEAR_TRIGGERS: &[&str] = &[
+        "জামা",
+        "শার্ট",
+        "টিশার্ট",
+        "কোট",
+        "গেঞ্জি",
+        "হুডি",
+        "টুপি",
+        "প্যান্ট",
+        "কাপড়",
+        "শাড়ি",
+        "জুতো",
+        "জুতা",
+        "পাঞ্জাবি",
+        "পাঞ্জাবী",
+        "পোশাক",
+        "স্যান্ডেল",
+    ];
+    const READ_TRIGGERS: &[&str] = &[
+        "বই",
+        "বইটি",
+        "পরীক্ষা",
+        "লেখা",
+        "পাঠ",
+        "পত্রিকা",
+        "গল্প",
+        "উপন্যাস",
+        "কবিতা",
+        "ম্যাগাজিন",
+        "খবর",
+        "কোরআন",
+        "কুরআন",
+        "হাদিস",
+    ];
 
     let ctx_match: Option<&'static str> = if context.is_empty() && right_word.is_none() {
         if middle.eq_ignore_ascii_case("aib") {
@@ -210,31 +274,46 @@ pub fn apply_contextual_homophone_rules_with_right(
         Some("তিনি")
     } else if middle.eq_ignore_ascii_case("shona") && has_ctx(&["খাঁটি"]) {
         Some("সোনা")
-    } else if has_ctx(&[
-        "জামা",
-        "শার্ট",
-        "প্যান্ট",
-        "কাপড়",
-        "শাড়ি",
-        "জুতো",
-        "জুতা",
-        "পাঞ্জাবি",
-        "পোশাক",
-        "স্যান্ডেল",
-    ]) {
-        match lower.as_str() {
-            "pori" => Some("পরি"),
-            "pore" => Some("পরে"),
-            "poro" => Some("পরো"),
-            "pora" => Some("পরা"),
-            "porbo" => Some("পরব"),
-            _ => None,
-        }
-    } else if lower == "pora"
-        && (has_ctx(&["বই", "পরীক্ষা", "লেখা", "পাঠ", "পত্রিকা", "গল্প"])
-            || has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"]))
+    } else if matches!(lower.as_str(), "pori" | "pore" | "poro" | "pora" | "porbo")
+        && (has_ctx(WEAR_TRIGGERS)
+            || has_ctx(READ_TRIGGERS)
+            || (lower == "pora"
+                && has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"])))
     {
-        Some("পড়া")
+        let wear_dist = closest_ctx_dist(WEAR_TRIGGERS);
+        let read_dist = closest_ctx_dist(READ_TRIGGERS).or_else(|| {
+            if lower == "pora"
+                && has_right(&["বই", "লেখা", "শেষ", "শুরু", "হয়নি", "হয়েছে", "বাকি"])
+            {
+                Some(0)
+            } else {
+                None
+            }
+        });
+        let prefer_wear = match (wear_dist, read_dist) {
+            (Some(w), Some(r)) => w < r,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if prefer_wear {
+            match lower.as_str() {
+                "pori" => Some("পরি"),
+                "pore" => Some("পরে"),
+                "poro" => Some("পরো"),
+                "pora" => Some("পরা"),
+                "porbo" => Some("পরব"),
+                _ => None,
+            }
+        } else {
+            match lower.as_str() {
+                "pori" => Some("পড়ি"),
+                "pore" => Some("পড়ে"),
+                "poro" => Some("পড়ো"),
+                "pora" => Some("পড়া"),
+                "porbo" => Some("পড়ব"),
+                _ => None,
+            }
+        }
     } else if lower == "aka" && has_ctx(&["ছবি"]) {
         Some("আঁকা")
     } else if lower == "alo" && has_ctx(&["চাঁদের"]) {
@@ -656,7 +735,8 @@ mod tests {
         );
         assert_eq!(cands_din[0], "দীন");
 
-        let cases: &[(&str, &[&str], Option<&str>, &[&str], &str)] = &[
+        type HomophoneCase<'a> = (&'a str, &'a [&'a str], Option<&'a str>, &'a [&'a str], &'a str);
+        let cases: &[HomophoneCase<'_>] = &[
             ("onno", &[], Some("বস্ত্র"), &["অন্য", "অন্ন"], "অন্ন"),
             ("dhoni", &["ভাষার"], None, &["ধনী", "ধ্বনি"], "ধ্বনি"),
             ("badha", &["চুল"], None, &["বাধা", "বাঁধা"], "বাঁধা"),
@@ -674,5 +754,64 @@ mod tests {
             );
             assert_eq!(c[0], expected, "failed for {word}");
         }
+    }
+
+    #[test]
+    fn test_recency_and_clause_boundary_disambiguation() {
+        // Multi-clause: comma stops clothing trigger from overriding closer reading context
+        let mut c1 = vec!["পরি".to_string(), "পড়ি".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pori",
+            &["শার্ট", "কিনেছি,", "এখন", "বই"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut c1,
+        );
+        assert_eq!(c1[0], "পড়ি");
+
+        // Reverse multi-clause: closer clothing trigger wins
+        let mut c2 = vec!["পড়ি".to_string(), "পরি".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pori",
+            &["বই", "পড়েছি", "কিন্তু", "শার্ট"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut c2,
+        );
+        assert_eq!(c2[0], "পরি");
+
+        // Same clause: closest trigger wins regardless of fixed rule order
+        let mut c3 = vec!["পরি".to_string(), "পড়ি".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pori",
+            &["শার্ট", "আর", "বই"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut c3,
+        );
+        assert_eq!(c3[0], "পড়ি");
+
+        // New synonym trigger: টিশার্ট
+        let mut c4 = vec!["পরা".to_string(), "পড়া".to_string()];
+        apply_contextual_homophone_rules_with_right(
+            "pora",
+            &["নতুন", "টিশার্ট"],
+            None,
+            "",
+            "",
+            false,
+            false,
+            &mut c4,
+        );
+        assert_eq!(c4[0], "পরা");
     }
 }
