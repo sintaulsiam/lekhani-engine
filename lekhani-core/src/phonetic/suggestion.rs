@@ -3357,26 +3357,30 @@ fn collect_lps_ortho_and_inflected_hits(
 
     // Inflected stem recovery when lps_top is not itself an exact dictionary word
     if !(database.is_exact_dictionary_word(lps_top) || database.trie.contains_exact(lps_top)) {
-        const SUFFIXES: &[&str] = &[
-            "গুলো",
-            "গুলা",
-            "দের",
-            "টার",
-            "টির",
-            "টায়",
-            "টিতে",
-            "তে",
-            "কে",
-            "ের",
-            "টা",
-            "টি",
-            "রা",
-            "য়",
-            "ে",
+        const SUFFIXES: &[(&str, &str)] = &[
+            ("গুলো", "গুলো"),
+            ("গুলা", "গুলা"),
+            ("দের", "দের"),
+            ("টার", "টার"),
+            ("টির", "টির"),
+            ("তার", "টার"),
+            ("তির", "টির"),
+            ("টায়", "টায়"),
+            ("টিতে", "টিতে"),
+            ("তে", "তে"),
+            ("কে", "কে"),
+            ("ের", "ের"),
+            ("টা", "টা"),
+            ("টি", "টি"),
+            ("তা", "টা"),
+            ("তি", "টি"),
+            ("রা", "রা"),
+            ("য়", "য়"),
+            ("ে", "ে"),
         ];
         for base in lps_texts.iter().take(4) {
-            for &suf in SUFFIXES {
-                if let Some(stem) = base.strip_suffix(suf) {
+            for &(raw_suf, out_suf) in SUFFIXES {
+                if let Some(stem) = base.strip_suffix(raw_suf) {
                     if stem.chars().count() < 3 {
                         continue;
                     }
@@ -3385,7 +3389,7 @@ fn collect_lps_ortho_and_inflected_hits(
                         if database.is_exact_dictionary_word(&probe_stem)
                             || database.trie.contains_exact(&probe_stem)
                         {
-                            let inflected = format!("{probe_stem}{suf}");
+                            let inflected = format!("{probe_stem}{out_suf}");
                             if !out.iter().any(|(w, _, _)| w == &inflected) {
                                 out.push((inflected, hit_source, hit_boost - 100));
                             }
