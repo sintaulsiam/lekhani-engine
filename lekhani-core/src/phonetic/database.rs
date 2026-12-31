@@ -1312,6 +1312,76 @@ impl PhoneticDatabase {
             .map(|&idx| self.trie.word_at_index(idx as usize))
     }
 
+    /// Fault-tolerant skeleton lookup for English loanwords and vowel-shifted Banglish
+    /// (e.g. "konsert" -> "knsert" -> "knsrt" -> "কনসার্ট", "concert" -> "cnsert" -> "knsrt").
+    /// Strictly zero-rebuild against existing `skeleton_index.bin`.
+    pub fn lookup_skeleton_relaxed(&self, latin: &str) -> Vec<&str> {
+        let skel = latin_phonetic_skeleton(latin);
+        if skel.len() < 3 {
+            return Vec::new();
+        }
+        let mut out: Vec<&str> = self
+            .skeleton_index
+            .get_indices(skel.as_str())
+            .iter()
+            .map(|&idx| self.trie.word_at_index(idx as usize))
+            .collect();
+        if !out.is_empty() {
+            return out;
+        }
+
+        // Normalize hard 'c' -> 'k' (English loanwords like "concert", "college", "computer").
+        let c_as_k = if skel.contains('c') {
+            Some(skel.replace('c', "k"))
+        } else {
+            None
+        };
+        if let Some(ref ck) = c_as_k {
+            if ck.len() >= 3 {
+                for &idx in self.skeleton_index.get_indices(ck.as_str()) {
+                    let w = self.trie.word_at_index(idx as usize);
+                    if !out.contains(&w) {
+                        out.push(w);
+                    }
+                }
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+
+        // Drop a single 'e' before 'r' / 'l' / 'n' / 't' / 'd' (e.g. "konsert" -> "knsrt" -> "কনসার্ট",
+        // "senter" -> "sntr" -> "সেন্টার", "daktar"/"dokter" -> "dktr" -> "ডাক্তার").
+        let base = c_as_k.as_deref().unwrap_or(skel.as_str());
+        if base.len() >= 5 && base.contains('e') {
+            let dropped_e: String = base.chars().filter(|&c| c != 'e').collect();
+            if dropped_e.len() >= 4 {
+                for &idx in self.skeleton_index.get_indices(dropped_e.as_str()) {
+                    let w = self.trie.word_at_index(idx as usize);
+                    if !out.contains(&w) {
+                        out.push(w);
+                    }
+                }
+            }
+        }
+        // Also try dropping 'i'/'u' when a long English loanword still misses.
+        if out.is_empty() && base.len() >= 6 && base.contains(['e', 'i', 'u']) {
+            let stripped: String = base
+                .chars()
+                .filter(|&c| !matches!(c, 'e' | 'i' | 'u'))
+                .collect();
+            if stripped.len() >= 4 {
+                for &idx in self.skeleton_index.get_indices(stripped.as_str()) {
+                    let w = self.trie.word_at_index(idx as usize);
+                    if !out.contains(&w) {
+                        out.push(w);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Rebuild the phonetic skeleton reverse index from the current `trie` (top 4 per skeleton).
     /// Produces 3 contiguous `Vec`s (`CompactSkeletonIndex`, ~1.7 MB) with zero per-word `String` copies.
     pub fn rebuild_skeleton_index(&mut self) {

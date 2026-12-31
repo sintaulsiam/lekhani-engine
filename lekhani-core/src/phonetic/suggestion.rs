@@ -529,13 +529,14 @@ impl PhoneticSuggestion {
             }
         }
 
-        // 3a-2.5. O(1) Phonetic Skeleton Dictionary Recovery
+        // 3a-2.5. O(1) Phonetic Skeleton Dictionary Recovery (with English loanword relaxation)
         if !self.config.strict_avro_mode && !is_code && !skip_heavy_recovery && middle.len() >= 4 {
             let g_len =
                 unicode_segmentation::UnicodeSegmentation::graphemes(phonetic.as_str(), true)
                     .count();
             let max_ed = if g_len >= 5 { 2 } else { 1 };
-            for (idx, word) in self.database.lookup_skeleton(middle).enumerate() {
+            let skel_hits = self.database.lookup_skeleton_relaxed(middle);
+            for (idx, word) in skel_hits.into_iter().enumerate() {
                 if super::ranking::grapheme_edit_distance(&phonetic, word) > max_ed {
                     continue;
                 }
@@ -569,7 +570,12 @@ impl PhoneticSuggestion {
             let consider_probe = |probe: &str, best: &mut Option<(String, f32, u32)>| {
                 if let Some(ov) = self.database.lookup_override(probe) {
                     if let Some((word, conf)) = ov.first() {
-                        if conf >= 0.85 {
+                        let min_conf = if self.database.is_exact_dictionary_word(word) {
+                            0.70
+                        } else {
+                            0.85
+                        };
+                        if conf >= min_conf {
                             let freq = self.database.get_frequency(word);
                             let better = best
                                 .as_ref()
@@ -612,6 +618,35 @@ impl PhoneticSuggestion {
                 }
             }
 
+            // English-spelling equivalence probes for loanwords typed phonetically
+            // (e.g. "konsert" -> "concert", "senter" -> "center", "fon" -> "phone").
+            if best_typo.is_none() {
+                let lower_str = std::str::from_utf8(&lower_bytes).unwrap_or("");
+                if lower_str.contains(['k', 's', 'f']) {
+                    let mut variants: Vec<String> = Vec::with_capacity(6);
+                    if lower_str.contains('k') {
+                        variants.push(lower_str.replace('k', "c"));
+                    }
+                    if lower_str.contains('s') {
+                        // Replace first/all 's' with 'c' (e.g. "konsert" -> "koncert", "senter" -> "center")
+                        variants.push(lower_str.replacen('s', "c", 1));
+                        if lower_str.contains('k') {
+                            let kc = lower_str.replace('k', "c");
+                            variants.push(kc.replacen('s', "c", 1));
+                            variants.push(kc.replace('s', "c"));
+                        }
+                    }
+                    if lower_str.contains('f') {
+                        variants.push(lower_str.replacen('f', "ph", 1));
+                    }
+                    for v in variants {
+                        if v != lower_str {
+                            consider_probe(&v, &mut best_typo);
+                        }
+                    }
+                }
+            }
+
             if let Some((recovered, _, _)) = best_typo {
                 add_cand(
                     recovered,
@@ -635,7 +670,7 @@ impl PhoneticSuggestion {
                 .iter()
                 .any(|c| self.database.is_exact_dictionary_word(&c.text))
             && middle.len() >= 4
-            && middle.len() <= 10
+            && middle.len() <= 14
             && self
                 .database
                 .trie
@@ -666,8 +701,12 @@ impl PhoneticSuggestion {
                         s2s_cands = s2s.transliterate(middle, 1, scratch);
                     }
                     for (idx, cand) in s2s_cands.into_iter().enumerate() {
-                        if super::ranking::grapheme_edit_distance(&phonetic, &cand) > 2
-                            || cand.chars().count().abs_diff(phonetic.chars().count()) > 1
+                        let cand_in_dict = self.database.is_exact_dictionary_word(&cand);
+                        let max_ed = if cand_in_dict { 3 } else { 2 };
+                        let max_len_diff = if cand_in_dict { 2 } else { 1 };
+                        if super::ranking::grapheme_edit_distance(&phonetic, &cand) > max_ed
+                            || cand.chars().count().abs_diff(phonetic.chars().count())
+                                > max_len_diff
                         {
                             continue;
                         }
