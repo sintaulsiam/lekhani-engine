@@ -567,25 +567,40 @@ impl PhoneticSuggestion {
         {
             let lower_bytes = middle.to_ascii_lowercase().into_bytes();
             let mut best_typo: Option<(String, f32, u32)> = None;
-            let consider_probe = |probe: &str, best: &mut Option<(String, f32, u32)>| {
-                if let Some(ov) = self.database.lookup_override(probe) {
-                    if let Some((word, conf)) = ov.first() {
-                        let min_conf = if self.database.is_exact_dictionary_word(word) {
-                            0.70
-                        } else {
-                            0.85
-                        };
-                        if conf >= min_conf {
-                            let freq = self.database.get_frequency(word);
-                            let better = best
-                                .as_ref()
-                                .is_none_or(|(_, bc, bf)| (conf, freq) > (*bc, *bf));
-                            if better {
-                                *best = Some((word.to_string(), conf, freq));
+            let consider_probe_with_floor =
+                |probe: &str, dict_floor: f32, best: &mut Option<(String, f32, u32)>| {
+                    if let Some((bn, _)) = PhoneticDatabase::get_bilingual_loanword(probe) {
+                        let freq = self.database.get_frequency(bn);
+                        let conf = 0.95f32;
+                        let better = best
+                            .as_ref()
+                            .is_none_or(|(_, bc, bf)| (conf, freq) > (*bc, *bf));
+                        if better {
+                            *best = Some((bn.to_string(), conf, freq));
+                        }
+                        return;
+                    }
+                    if let Some(ov) = self.database.lookup_override(probe) {
+                        if let Some((word, conf)) = ov.first() {
+                            let min_conf = if self.database.is_exact_dictionary_word(word) {
+                                dict_floor
+                            } else {
+                                0.85
+                            };
+                            if conf >= min_conf {
+                                let freq = self.database.get_frequency(word);
+                                let better = best
+                                    .as_ref()
+                                    .is_none_or(|(_, bc, bf)| (conf, freq) > (*bc, *bf));
+                                if better {
+                                    *best = Some((word.to_string(), conf, freq));
+                                }
                             }
                         }
                     }
-                }
+                };
+            let consider_probe = |probe: &str, best: &mut Option<(String, f32, u32)>| {
+                consider_probe_with_floor(probe, 0.70, best);
             };
 
             let mut swap_buf = lower_bytes.clone();
@@ -673,7 +688,7 @@ impl PhoneticSuggestion {
                 // High-confidence single vowel substitution ("vidio" -> "video").
                 let mut best_strict: Option<(String, f32, u32)> = None;
                 for v in &variants {
-                    consider_probe(v, &mut best_typo);
+                    consider_probe_with_floor(v, 0.50, &mut best_typo);
                 }
                 if best_typo.is_none() {
                     for i in 1..vbytes.len().saturating_sub(1) {
