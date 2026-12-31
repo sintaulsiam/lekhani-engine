@@ -619,30 +619,96 @@ impl PhoneticSuggestion {
             }
 
             // English-spelling equivalence probes for loanwords typed phonetically
-            // (e.g. "konsert" -> "concert", "senter" -> "center", "fon" -> "phone").
+            // (e.g. "konsert" -> "concert", "senter" -> "center", "meting" -> "meeting",
+            // "vidio" -> "video", "fon" -> "phone").
             if best_typo.is_none() {
                 let lower_str = std::str::from_utf8(&lower_bytes).unwrap_or("");
-                if lower_str.contains(['k', 's', 'f']) {
-                    let mut variants: Vec<String> = Vec::with_capacity(6);
+                let mut variants: Vec<String> = Vec::with_capacity(16);
+                let mut push_variant = |v: String| {
+                    if !v.is_empty() && v != lower_str && !variants.contains(&v) {
+                        variants.push(v);
+                    }
+                };
+                if lower_str.contains('k') {
+                    push_variant(lower_str.replace('k', "c"));
+                }
+                if lower_str.contains('s') {
+                    push_variant(lower_str.replacen('s', "c", 1));
                     if lower_str.contains('k') {
-                        variants.push(lower_str.replace('k', "c"));
+                        let kc = lower_str.replace('k', "c");
+                        push_variant(kc.replacen('s', "c", 1));
+                        push_variant(kc.replace('s', "c"));
                     }
-                    if lower_str.contains('s') {
-                        // Replace first/all 's' with 'c' (e.g. "konsert" -> "koncert", "senter" -> "center")
-                        variants.push(lower_str.replacen('s', "c", 1));
-                        if lower_str.contains('k') {
-                            let kc = lower_str.replace('k', "c");
-                            variants.push(kc.replacen('s', "c", 1));
-                            variants.push(kc.replace('s', "c"));
+                }
+                if lower_str.contains('f') {
+                    let fph = lower_str.replacen('f', "ph", 1);
+                    push_variant(fph.clone());
+                    if !fph.ends_with('e') {
+                        push_variant(format!("{}e", fph));
+                    }
+                }
+                if lower_str.contains('z') {
+                    push_variant(lower_str.replace('z', "s"));
+                }
+                // Trailing silent 'e' for English loanwords (e.g. "mobil" -> "mobile", "onlin" -> "online").
+                if let Some(last) = lower_str.as_bytes().last() {
+                    if !matches!(last, b'a' | b'e' | b'i' | b'o' | b'u' | b'y') {
+                        push_variant(format!("{}e", lower_str));
+                    }
+                }
+                // Single-vowel doubling ("meting" -> "meeting", "scool" already handled, "fod" -> "food").
+                let vbytes = lower_str.as_bytes();
+                for i in 1..vbytes.len().saturating_sub(1) {
+                    if matches!(vbytes[i], b'e' | b'o')
+                        && vbytes[i - 1] != vbytes[i]
+                        && vbytes[i + 1] != vbytes[i]
+                    {
+                        let mut dbl = String::with_capacity(lower_str.len() + 1);
+                        dbl.push_str(&lower_str[..=i]);
+                        dbl.push(vbytes[i] as char);
+                        dbl.push_str(&lower_str[i + 1..]);
+                        push_variant(dbl);
+                    }
+                }
+                // High-confidence single vowel substitution ("vidio" -> "video").
+                let mut best_strict: Option<(String, f32, u32)> = None;
+                for v in &variants {
+                    consider_probe(v, &mut best_typo);
+                }
+                if best_typo.is_none() {
+                    for i in 1..vbytes.len().saturating_sub(1) {
+                        let repl: &[u8] = match vbytes[i] {
+                            b'i' => b"e",
+                            b'e' => b"ai",
+                            b'a' => b"e",
+                            b'u' => b"o",
+                            _ => continue,
+                        };
+                        for &r in repl {
+                            let mut sw = lower_bytes.clone();
+                            sw[i] = r;
+                            if let Ok(s) = std::str::from_utf8(&sw) {
+                                if let Some(ov) = self.database.lookup_override(s) {
+                                    if let Some((word, conf)) = ov.first() {
+                                        if conf >= 0.90
+                                            && self.database.is_exact_dictionary_word(word)
+                                        {
+                                            let freq = self.database.get_frequency(word);
+                                            let better =
+                                                best_strict.as_ref().is_none_or(|(_, bc, bf)| {
+                                                    (conf, freq) > (*bc, *bf)
+                                                });
+                                            if better {
+                                                best_strict = Some((word.to_string(), conf, freq));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    if lower_str.contains('f') {
-                        variants.push(lower_str.replacen('f', "ph", 1));
-                    }
-                    for v in variants {
-                        if v != lower_str {
-                            consider_probe(&v, &mut best_typo);
-                        }
+                    if best_strict.is_some() {
+                        best_typo = best_strict;
                     }
                 }
             }
@@ -655,6 +721,36 @@ impl PhoneticSuggestion {
                     &mut raw_candidates,
                     &mut seen,
                 );
+            }
+        }
+        // Short 3-char English loanword phonetic probe (e.g. "fon" -> "phone" -> "ফোন").
+        if !self.config.strict_avro_mode
+            && !is_code
+            && !skip_heavy_recovery
+            && !primary_in_dict
+            && middle.is_ascii()
+            && middle.len() == 3
+            && self.database.lookup_override(middle).is_none()
+        {
+            let lower_s = middle.to_ascii_lowercase();
+            if lower_s.contains('f') {
+                let fph = lower_s.replacen('f', "ph", 1);
+                for probe in [fph.clone(), format!("{}e", fph)] {
+                    if let Some(ov) = self.database.lookup_override(&probe) {
+                        if let Some((word, conf)) = ov.first() {
+                            if conf >= 0.90 && self.database.is_exact_dictionary_word(word) {
+                                add_cand(
+                                    word.to_string(),
+                                    CandidateSource::PhoneticOverride,
+                                    11500,
+                                    &mut raw_candidates,
+                                    &mut seen,
+                                );
+                                break;
+                            }
+                        }
+                    }
+                }
             }
         }
         let is_vowelless_shorthand =
