@@ -8,6 +8,7 @@ pub mod emojis;
 pub mod english;
 pub mod fixed;
 pub mod fs;
+pub mod glide;
 pub mod keycodes;
 pub mod morpheme;
 pub mod ngram;
