@@ -169,10 +169,10 @@ pub fn normalize_shape(pts: &[GlideVec2; RESAMPLE_N]) -> [GlideVec2; RESAMPLE_N]
 /// Computes per-sample emphasis weights giving higher weight to stroke endpoints and sharp corners.
 pub fn compute_corner_weights(pts: &[GlideVec2; RESAMPLE_N]) -> [f32; RESAMPLE_N] {
     let mut w = [1.0f32; RESAMPLE_N];
-    w[0] = 2.4;
-    w[1] = 1.4;
-    w[RESAMPLE_N - 2] = 1.4;
-    w[RESAMPLE_N - 1] = 2.4;
+    w[0] = 3.0;
+    w[1] = 1.6;
+    w[RESAMPLE_N - 2] = 1.6;
+    w[RESAMPLE_N - 1] = 3.0;
 
     for i in 1..(RESAMPLE_N - 1) {
         let v1x = pts[i].x - pts[i - 1].x;
@@ -230,28 +230,53 @@ impl PreparedStroke {
         let ideal_loc = resample_polyline(ideal_points);
         let ideal_shape = normalize_shape(&ideal_loc);
 
-        // Weighted location distance (endpoints and turning corners matter most).
+        // Weighted location distance with bounded Sakoe–Chiba phase tolerance (i-1..=i+1)
+        // so corner-cutting and sloppy acceleration don't push interior samples out of phase.
         let mut loc_sum = 0.0f32;
         let mut w_sum = 0.0f32;
         let mut shape_sum = 0.0f32;
         for i in 0..RESAMPLE_N {
             let w = self.corner_weights[i];
-            loc_sum += w * self.location[i].dist(ideal_loc[i]);
-            shape_sum += self.shape[i].dist(ideal_shape[i]);
+            let mut best_loc = self.location[i].dist(ideal_loc[i]);
+            let mut best_shape = self.shape[i].dist(ideal_shape[i]);
+            if i > 0 && i < RESAMPLE_N - 1 {
+                let l_prev = self.location[i].dist(ideal_loc[i - 1]) + 0.012;
+                let l_next = self.location[i].dist(ideal_loc[i + 1]) + 0.012;
+                if l_prev < best_loc {
+                    best_loc = l_prev;
+                }
+                if l_next < best_loc {
+                    best_loc = l_next;
+                }
+                let s_prev = self.shape[i].dist(ideal_shape[i - 1]) + 0.012;
+                let s_next = self.shape[i].dist(ideal_shape[i + 1]) + 0.012;
+                if s_prev < best_shape {
+                    best_shape = s_prev;
+                }
+                if s_next < best_shape {
+                    best_shape = s_next;
+                }
+            }
+            loc_sum += w * best_loc;
+            shape_sum += best_shape;
             w_sum += w;
         }
         let loc_dist = loc_sum / w_sum.max(1e-6);
         let shape_dist = shape_sum / (RESAMPLE_N as f32);
 
-        // Soft path-length ratio penalty (tolerates slightly curved/shortcut swipes).
+        // Soft path-length ratio penalty (prevents 2-letter words beating 3-letter words like tip->to).
         let max_len = self.total_length.max(ideal_len).max(0.05);
         let min_len = self.total_length.min(ideal_len).max(0.01);
         let len_ratio = (max_len / min_len).min(4.0);
-        let len_penalty = (len_ratio - 1.0) * 0.14;
+        let len_penalty = (len_ratio - 1.0) * 0.16;
+
+        // Explicit start/end anchor cost (balanced so compact scaled swipes stay accurate).
+        let end_anchor =
+            (self.start.dist(ideal_loc[0]) + self.end.dist(ideal_loc[RESAMPLE_N - 1])) * 0.25;
 
         // Higher is better: invert combined geometric cost and add bounded LM/frequency bonus.
-        let geo_cost = (loc_dist * 1.45) + (shape_dist * 0.85) + len_penalty;
-        -geo_cost + (freq_prior.clamp(0.0, 1.0) * 0.22)
+        let geo_cost = (loc_dist * 1.50) + (shape_dist * 0.85) + len_penalty + end_anchor;
+        -geo_cost + (freq_prior.clamp(0.0, 1.0) * 0.12)
     }
 }
 
@@ -427,5 +452,392 @@ mod tests {
         let nearest = nearest_centroids(&centroids, GlideVec2::new(e.x, e.y), 3);
         assert_eq!(centroids[nearest[0]].token, "e");
         assert_eq!(nearest.len(), 3);
+    }
+
+    fn simulate_advanced_stroke(
+        path: &[GlideVec2],
+        shift_x: f32,
+        shift_y: f32,
+        jitter: f32,
+        scale: f32,
+        end_offset: f32,
+        corner_cut: f32,
+        seed: u32,
+    ) -> Vec<GlidePoint> {
+        if path.is_empty() {
+            return Vec::new();
+        }
+        // Compute centroid for scaling.
+        let (mut sx, mut sy) = (0.0f32, 0.0f32);
+        for p in path {
+            sx += p.x;
+            sy += p.y;
+        }
+        let cx = sx / path.len() as f32;
+        let cy = sy / path.len() as f32;
+
+        // Apply optional corner-cutting (moving interior vertices toward neighbors' midpoint).
+        let mut smoothed: Vec<GlideVec2> = path.to_vec();
+        if corner_cut > 0.0 && smoothed.len() >= 3 {
+            for i in 1..(smoothed.len() - 1) {
+                let mx = (path[i - 1].x + path[i + 1].x) * 0.5;
+                let my = (path[i - 1].y + path[i + 1].y) * 0.5;
+                smoothed[i] = GlideVec2::new(
+                    path[i].x + (mx - path[i].x) * corner_cut,
+                    path[i].y + (my - path[i].y) * corner_cut,
+                );
+            }
+        }
+        // Scale around centroid + shift + optional endpoint drift.
+        for (i, p) in smoothed.iter_mut().enumerate() {
+            p.x = cx + (p.x - cx) * scale + shift_x;
+            p.y = cy + (p.y - cy) * scale + shift_y;
+            if i == 0 {
+                p.x -= end_offset;
+            } else if i + 1 == path.len() {
+                p.x += end_offset;
+            }
+        }
+
+        let mut out = Vec::new();
+        let mut t = 0u32;
+        for (seg_i, pair) in smoothed.windows(2).enumerate() {
+            for step in 0..5 {
+                let u = step as f32 / 5.0;
+                let phase = (seed as f32 * 1.73) + (seg_i as f32 * 2.11) + (step as f32 * 0.89);
+                let jx = phase.sin() * jitter;
+                let jy = (phase * 1.31).cos() * jitter;
+                out.push(GlidePoint {
+                    x: pair[0].x + (pair[1].x - pair[0].x) * u + jx,
+                    y: pair[0].y + (pair[1].y - pair[0].y) * u + jy,
+                    t_ms: t,
+                });
+                t += 16;
+            }
+        }
+        if let Some(last) = smoothed.last() {
+            out.push(GlidePoint {
+                x: last.x,
+                y: last.y,
+                t_ms: t,
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn test_large_scale_glide_simulation_report() {
+        let centroids = qwerty_centroids();
+        let vocab: &[(&str, f32)] = &[
+            // Common English
+            ("hello", 0.90),
+            ("world", 0.86),
+            ("about", 0.88),
+            ("above", 0.72),
+            ("after", 0.87),
+            ("again", 0.86),
+            ("always", 0.84),
+            ("animal", 0.65),
+            ("answer", 0.80),
+            ("apple", 0.78),
+            ("around", 0.83),
+            ("because", 0.89),
+            ("before", 0.85),
+            ("better", 0.86),
+            ("between", 0.82),
+            ("black", 0.79),
+            ("bring", 0.76),
+            ("build", 0.74),
+            ("change", 0.82),
+            ("check", 0.81),
+            ("clean", 0.77),
+            ("clear", 0.78),
+            ("close", 0.80),
+            ("coffee", 0.75),
+            ("color", 0.73),
+            ("come", 0.88),
+            ("could", 0.87),
+            ("count", 0.70),
+            ("dance", 0.66),
+            ("different", 0.81),
+            ("drink", 0.72),
+            ("early", 0.77),
+            ("earth", 0.73),
+            ("email", 0.84),
+            ("every", 0.88),
+            ("family", 0.83),
+            ("first", 0.89),
+            ("follow", 0.78),
+            ("found", 0.80),
+            ("friend", 0.84),
+            ("funny", 0.71),
+            ("games", 0.75),
+            ("given", 0.74),
+            ("going", 0.87),
+            ("great", 0.88),
+            ("green", 0.76),
+            ("group", 0.79),
+            ("happy", 0.84),
+            ("heart", 0.78),
+            ("house", 0.83),
+            ("human", 0.76),
+            ("important", 0.82),
+            ("keyboard", 0.78),
+            ("know", 0.91),
+            ("large", 0.77),
+            ("later", 0.82),
+            ("laugh", 0.70),
+            ("learn", 0.80),
+            ("leave", 0.80),
+            ("letter", 0.76),
+            ("light", 0.82),
+            ("little", 0.84),
+            ("local", 0.73),
+            ("longer", 0.72),
+            ("looking", 0.82),
+            ("lunch", 0.71),
+            ("making", 0.79),
+            ("maybe", 0.83),
+            ("message", 0.82),
+            ("mobile", 0.76),
+            ("money", 0.83),
+            ("month", 0.78),
+            ("morning", 0.85),
+            ("mother", 0.79),
+            ("music", 0.80),
+            ("never", 0.87),
+            ("night", 0.85),
+            ("nothing", 0.82),
+            ("number", 0.80),
+            ("office", 0.80),
+            ("often", 0.77),
+            ("online", 0.81),
+            ("other", 0.86),
+            ("paper", 0.76),
+            ("party", 0.77),
+            ("people", 0.89),
+            ("phone", 0.84),
+            ("photo", 0.78),
+            ("place", 0.84),
+            ("please", 0.88),
+            ("point", 0.80),
+            ("power", 0.79),
+            ("pretty", 0.78),
+            ("problem", 0.83),
+            ("quick", 0.76),
+            ("quite", 0.77),
+            ("ready", 0.82),
+            ("really", 0.88),
+            ("reason", 0.79),
+            ("right", 0.89),
+            ("school", 0.82),
+            ("second", 0.81),
+            ("should", 0.87),
+            ("simple", 0.78),
+            ("since", 0.81),
+            ("sleep", 0.80),
+            ("small", 0.82),
+            ("smile", 0.76),
+            ("sorry", 0.86),
+            ("sound", 0.79),
+            ("space", 0.78),
+            ("speak", 0.77),
+            ("start", 0.84),
+            ("still", 0.85),
+            ("story", 0.78),
+            ("study", 0.79),
+            ("super", 0.77),
+            ("sweet", 0.76),
+            ("system", 0.81),
+            ("table", 0.76),
+            ("thank", 0.84),
+            ("thanks", 0.87),
+            ("their", 0.88),
+            ("there", 0.90),
+            ("these", 0.83),
+            ("thing", 0.84),
+            ("think", 0.88),
+            ("those", 0.81),
+            ("three", 0.80),
+            ("today", 0.87),
+            ("together", 0.83),
+            ("tomorrow", 0.84),
+            ("trust", 0.74),
+            ("under", 0.80),
+            ("until", 0.81),
+            ("using", 0.79),
+            ("video", 0.81),
+            ("voice", 0.82),
+            ("water", 0.83),
+            ("weekend", 0.78),
+            ("welcome", 0.81),
+            ("where", 0.88),
+            ("which", 0.87),
+            ("while", 0.84),
+            ("white", 0.79),
+            ("woman", 0.76),
+            ("working", 0.82),
+            ("would", 0.89),
+            ("write", 0.80),
+            ("wrong", 0.79),
+            ("years", 0.84),
+            ("young", 0.77),
+            ("computer", 0.80),
+            ("android", 0.79),
+            ("internet", 0.80),
+            ("beautiful", 0.78),
+            ("understand", 0.80),
+            ("international", 0.72),
+            // Short & confusable English pairs
+            ("is", 0.95),
+            ("it", 0.96),
+            ("in", 0.95),
+            ("on", 0.93),
+            ("ok", 0.90),
+            ("no", 0.93),
+            ("so", 0.92),
+            ("to", 0.97),
+            ("do", 0.93),
+            ("go", 0.92),
+            ("up", 0.87),
+            ("me", 0.93),
+            ("we", 0.93),
+            ("he", 0.91),
+            ("my", 0.93),
+            ("cat", 0.78),
+            ("cut", 0.76),
+            ("cot", 0.55),
+            ("pin", 0.68),
+            ("pan", 0.65),
+            ("pen", 0.74),
+            ("bad", 0.79),
+            ("bed", 0.78),
+            ("bid", 0.60),
+            ("tap", 0.72),
+            ("tip", 0.71),
+            ("top", 0.78),
+            ("far", 0.80),
+            ("for", 0.95),
+            ("fur", 0.52),
+            ("hot", 0.81),
+            ("hat", 0.71),
+            ("hit", 0.76),
+            ("win", 0.77),
+            ("won", 0.76),
+            ("live", 0.84),
+            ("love", 0.89),
+            ("form", 0.79),
+            ("from", 0.92),
+            ("here", 0.89),
+            ("hear", 0.80),
+            ("book", 0.83),
+            ("good", 0.91),
+            ("look", 0.86),
+            ("soon", 0.84),
+            // Romanized Bengali (Avro)
+            ("ami", 0.95),
+            ("amra", 0.89),
+            ("tumi", 0.93),
+            ("tomar", 0.90),
+            ("tomake", 0.84),
+            ("apni", 0.88),
+            ("apnar", 0.84),
+            ("kotha", 0.86),
+            ("kothai", 0.82),
+            ("kemon", 0.88),
+            ("acho", 0.87),
+            ("achen", 0.82),
+            ("bhalo", 0.90),
+            ("bhalobashi", 0.85),
+            ("bangla", 0.92),
+            ("bangladesh", 0.88),
+            ("korbo", 0.83),
+            ("korchi", 0.82),
+            ("korte", 0.84),
+            ("jabo", 0.82),
+            ("asbo", 0.78),
+            ("khub", 0.86),
+            ("sundor", 0.84),
+            ("dhonnobad", 0.80),
+            ("lekhani", 0.75),
+            ("konsert", 0.68),
+            ("shokal", 0.78),
+            ("raat", 0.76),
+            ("bari", 0.81),
+            ("bondhu", 0.82),
+            ("shomoy", 0.81),
+            ("karon", 0.80),
+            ("ektu", 0.85),
+            ("onek", 0.88),
+            ("sob", 0.85),
+            ("kichu", 0.86),
+            ("tahole", 0.84),
+            ("jodi", 0.84),
+            ("kintu", 0.85),
+            ("emon", 0.82),
+            ("parbo", 0.79),
+            ("bolbo", 0.78),
+            ("dekha", 0.82),
+            ("hobe", 0.88),
+            ("thakbo", 0.77),
+        ];
+
+        let candidates: Vec<(&str, Vec<GlideVec2>, f32)> = vocab
+            .iter()
+            .map(|(w, p)| (*w, word_to_path(w, &centroids), *p))
+            .collect();
+
+        // (name, shift_x, shift_y, jitter, scale, end_offset, corner_cut)
+        let regimes: &[(&str, f32, f32, f32, f32, f32, f32)] = &[
+            ("1_clean_jitter_0.008", 0.0, 0.0, 0.008, 1.0, 0.0, 0.0),
+            ("2_thumb_offset_0.045", 0.045, -0.035, 0.015, 1.0, 0.0, 0.0),
+            (
+                "3_heavy_slop_cornercut",
+                0.015,
+                -0.015,
+                0.040,
+                1.0,
+                0.0,
+                0.30,
+            ),
+            ("4_missed_endpoints_0.06", 0.0, 0.0, 0.018, 1.0, 0.06, 0.0),
+            ("5_compact_scaled_0.78x", 0.0, 0.0, 0.012, 0.78, 0.0, 0.15),
+            ("6_extreme_combo", 0.035, -0.025, 0.032, 0.85, 0.045, 0.25),
+        ];
+
+        println!(
+            "\n=== GLIDE SIMULATION: {} words x {} regimes = {} strokes ===",
+            vocab.len(),
+            regimes.len(),
+            vocab.len() * regimes.len()
+        );
+        for (name, sx, sy, jit, scale, end_off, cut) in regimes {
+            let mut top1 = 0usize;
+            let mut top3 = 0usize;
+            let mut misses: Vec<String> = Vec::new();
+            for (i, (target, _)) in vocab.iter().enumerate() {
+                let ideal = word_to_path(target, &centroids);
+                let pts = simulate_advanced_stroke(
+                    &ideal, *sx, *sy, *jit, *scale, *end_off, *cut, i as u32,
+                );
+                let stroke = PreparedStroke::from_points(&pts).expect("stroke");
+                let ranked = rank_glide_candidates(&stroke, &candidates, 3);
+                if ranked.first().map(|r| r.0.as_str()) == Some(*target) {
+                    top1 += 1;
+                } else if misses.len() < 8 {
+                    let got = ranked.first().map(|r| r.0.as_str()).unwrap_or("-");
+                    misses.push(format!("{target}->{got}"));
+                }
+                if ranked.iter().any(|r| r.0 == *target) {
+                    top3 += 1;
+                }
+            }
+            let p1 = (top1 as f32 / vocab.len() as f32) * 100.0;
+            let p3 = (top3 as f32 / vocab.len() as f32) * 100.0;
+            println!(
+                "  {:<24} Top-1: {:>3}/{} ({:>5.1}%)  Top-3: {:>3}/{} ({:>5.1}%)  sample_misses: {:?}",
+                name, top1, vocab.len(), p1, top3, vocab.len(), p3, misses
+            );
+        }
     }
 }
