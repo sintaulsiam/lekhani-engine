@@ -64,6 +64,8 @@ pub struct PreparedStroke {
     pub start: GlideVec2,
     pub end: GlideVec2,
     pub corner_weights: [f32; RESAMPLE_N],
+    /// True if an interior pause/dwell was detected (hints at intentional double letters).
+    pub has_dwell: bool,
 }
 
 /// Returns total polyline arc length.
@@ -194,7 +196,8 @@ pub fn compute_corner_weights(pts: &[GlideVec2; RESAMPLE_N]) -> [f32; RESAMPLE_N
 
 impl PreparedStroke {
     /// Prepares a normalized touch stroke for fast repeated scoring against candidate paths.
-    /// Returns `None` if fewer than 2 points are supplied.
+    /// Returns `None` if fewer than 2 points are supplied or the stroke is shorter than the
+    /// accidental-drag threshold (`total_length < 0.08`).
     pub fn from_points(points: &[GlidePoint]) -> Option<Self> {
         if points.len() < 2 {
             return None;
@@ -204,6 +207,33 @@ impl PreparedStroke {
             raw.push(GlideVec2::new(p.x, p.y));
         }
         let total_length = polyline_length(&raw);
+        if total_length < 0.08 {
+            return None;
+        }
+        // Detect an interior pause/dwell (long dt with small movement) as a double-letter hint.
+        let mut has_dwell = false;
+        if points.len() >= 5 {
+            let mut sum_dt = 0u32;
+            let mut count_dt = 0u32;
+            for pair in points.windows(2) {
+                let dt = pair[1].t_ms.saturating_sub(pair[0].t_ms);
+                if dt > 0 {
+                    sum_dt += dt;
+                    count_dt += 1;
+                }
+            }
+            if count_dt >= 3 {
+                let avg_dt = (sum_dt as f32 / count_dt as f32).max(8.0);
+                for i in 1..(points.len() - 1) {
+                    let dt = points[i].t_ms.saturating_sub(points[i - 1].t_ms) as f32;
+                    let d = raw[i].dist(raw[i - 1]);
+                    if dt > avg_dt * 2.4 && d < 0.035 {
+                        has_dwell = true;
+                        break;
+                    }
+                }
+            }
+        }
         let location = resample_polyline(&raw);
         let shape = normalize_shape(&location);
         let corner_weights = compute_corner_weights(&location);
@@ -214,7 +244,23 @@ impl PreparedStroke {
             start: raw[0],
             end: raw[raw.len() - 1],
             corner_weights,
+            has_dwell,
         })
+    }
+
+    /// Scores a candidate path with an optional double-letter hint bonus when the stroke dwelled.
+    pub fn score_candidate_with_double(
+        &self,
+        ideal_points: &[GlideVec2],
+        freq_prior: f32,
+        has_double_letter: bool,
+    ) -> f32 {
+        let base = self.score_candidate(ideal_points, freq_prior);
+        if self.has_dwell && has_double_letter && base.is_finite() {
+            base + 0.035
+        } else {
+            base
+        }
     }
 
     /// Computes a combined SHARK2 score (higher is better) for a candidate ideal polyline.
